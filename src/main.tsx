@@ -16,6 +16,7 @@ import type {
   TouchEvent,
 } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createPortal } from 'react-dom';
 import '@arcgis/core/assets/esri/themes/dark/main.css';
 import Camera from '@arcgis/core/Camera.js';
 import Graphic from '@arcgis/core/Graphic.js';
@@ -2898,6 +2899,18 @@ function useSupabaseSession() {
   return session;
 }
 
+function MobileOwnerActions({ session }: { session: Session | null }) {
+  if (!isProjectOwner(session)) return null;
+  return (
+    <nav className='mobile-owner-actions' aria-label='Owner tools'>
+      <a href='?adminPage=addActivity' aria-label='Add Activity to Project Far Point'>
+        Add Activity
+      </a>
+      <a href='?adminPage=importTrail'>Import Trail GPX</a>
+    </nav>
+  );
+}
+
 type AuthPanelProps = {
   session: Session | null;
 };
@@ -3115,6 +3128,11 @@ function AuthPanel({ session }: AuthPanelProps) {
           {session && mode !== 'updatePassword' ? (
             <>
               <p className='auth-status'>Signed in as {session.user.email}</p>
+              {isProjectOwner(session) && (
+                <a className='owner-action-link owner-import-menu-link' href='?adminPage=addActivity'>
+                  Add Activity to Project Far Point
+                </a>
+              )}
               {isProjectOwner(session) && (
                 <a
                   className='owner-action-link owner-import-menu-link'
@@ -3945,6 +3963,43 @@ function AddActivityPage({ session }: AddActivityPageProps) {
   );
 }
 
+function ImageLightbox({ label, onClose, children, className = '' }: {
+  label: string;
+  onClose: () => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    dialog?.showModal();
+    return () => {
+      dialog?.close();
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
+
+  // The browser's modal layer keeps the viewer above fixed mobile navigation,
+  // traps keyboard focus, supports Escape, and restores focus when closed.
+  return createPortal(
+    <dialog
+      ref={dialogRef}
+      className={`route-story-lightbox ${className}`}
+      aria-label={label}
+      onClose={() => { if (!dialogRef.current?.open) onClose(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    >
+      <button className='route-story-lightbox-close' type='button' onClick={onClose} aria-label='Close image'>
+        Close
+      </button>
+      {children}
+    </dialog>,
+    document.body,
+  );
+}
+
 type ActivityStoryProps = {
   activity: SelectedProjectActivity;
   onBack: () => void;
@@ -4400,21 +4455,7 @@ function ActivityStory({
         )}
       </div>
       {activeImage && (
-        <div
-          className='route-story-lightbox'
-          role='dialog'
-          aria-modal='true'
-          aria-label={activeImage.caption || activeImage.name}
-          onClick={() => setActiveImage(null)}
-        >
-          <button
-            className='route-story-lightbox-close'
-            type='button'
-            onClick={() => setActiveImage(null)}
-            aria-label='Close image'
-          >
-            Close
-          </button>
+        <ImageLightbox label={activeImage.caption || activeImage.name} onClose={() => setActiveImage(null)}>
           <figure
             className='route-story-lightbox-figure'
             onClick={(event) => event.stopPropagation()}
@@ -4429,7 +4470,7 @@ function ActivityStory({
               <figcaption>{activeImage.caption}</figcaption>
             )}
           </figure>
-        </div>
+        </ImageLightbox>
       )}
     </article>
   );
@@ -4922,21 +4963,7 @@ function ProgressStory({
         </section>
       )}
       {activeImage && (
-        <div
-          className='route-story-lightbox'
-          role='dialog'
-          aria-modal='true'
-          aria-label={activeImage.caption || activeImage.name}
-          onClick={() => setActiveImage(null)}
-        >
-          <button
-            className='route-story-lightbox-close'
-            type='button'
-            onClick={() => setActiveImage(null)}
-            aria-label='Close image'
-          >
-            Close
-          </button>
+        <ImageLightbox label={activeImage.caption || activeImage.name} onClose={() => setActiveImage(null)}>
           <figure
             className='route-story-lightbox-figure'
             onClick={(event) => event.stopPropagation()}
@@ -4951,7 +4978,7 @@ function ProgressStory({
               <figcaption>{activeImage.caption}</figcaption>
             )}
           </figure>
-        </div>
+        </ImageLightbox>
       )}
     </article>
   );
@@ -6006,6 +6033,7 @@ function App() {
         className='welcome-copy-panel'
         aria-labelledby='welcome-title'
       >
+        <MobileOwnerActions session={session} />
         <header className='brand-header'>
           <div className='brand-heading'>
             <button
@@ -6319,21 +6347,7 @@ function App() {
         </div>
       </section>
       {showLogoLightbox && (
-        <div
-          className='route-story-lightbox logo-lightbox'
-          role='dialog'
-          aria-modal='true'
-          aria-label='Project Far Point logo'
-          onClick={() => setShowLogoLightbox(false)}
-        >
-          <button
-            className='route-story-lightbox-close'
-            type='button'
-            onClick={() => setShowLogoLightbox(false)}
-            aria-label='Close logo'
-          >
-            Close
-          </button>
+        <ImageLightbox className='logo-lightbox' label='Project Far Point logo' onClose={() => setShowLogoLightbox(false)}>
           <figure
             className='route-story-lightbox-figure logo-lightbox-figure'
             onClick={(event) => event.stopPropagation()}
@@ -6343,7 +6357,7 @@ function App() {
               alt='Project FarPoint logo with planet Earth in space'
             />
           </figure>
-        </div>
+        </ImageLightbox>
       )}
     </main>
   );
