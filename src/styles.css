@@ -1059,7 +1059,7 @@ h1 {
   gap: 9px;
 }
 
-.route-story-meta span,
+.route-story-meta > span,
 .route-story-strava-link,
 .route-story-map-link,
 .route-story-progress-link {
@@ -2617,4 +2617,42 @@ h1 {
   .route-story h2 {
     font-size: clamp(1.55rem, 7vw, 2rem);
   }
+}
+
+.route-story-category {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.activity-season-icon {
+  display: inline-flex;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+}
+
+.activity-season-icon svg { width: 100%; height: 100%; }
+.activity-season-winter { color: #8cddff; }
+.activity-season-spring { color: #f58fc2; }
+.activity-season-summer { color: #ffd447; }
+.activity-season-fall { color: #f59b45; }
+
+.activity-action-icon { display: none; }
+.activity-action-label { font: inherit; }
+
+@media (max-width: 980px) {
+  .route-story-meta .activity-compact-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    box-sizing: border-box;
+  }
+  .activity-compact-action .activity-action-label { display: none; }
+  .activity-action-icon { display: block; width: 22px; height: 22px; }
+  .activity-action-strava { color: #fc4c02; }
 }

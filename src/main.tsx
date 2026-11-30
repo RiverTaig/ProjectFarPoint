@@ -28,6 +28,7 @@ import type { ResourceHandle } from '@arcgis/core/core/Handles.js';
 import type LayerView from '@arcgis/core/views/layers/LayerView.js';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabaseClient';
+import { getActivitySeason } from './activitySeason';
 import './styles.css';
 import OfflinePreview from './offline/OfflinePreview';
 import ImportTrailPage from './ImportTrailPage';
@@ -88,6 +89,8 @@ type SelectedProjectActivity = Pick<
   | 'strava_url'
   | 'text_description'
   | 'progress_story'
+  | 'geometry_simplified_medium'
+  | 'geometry_geojson'
 >;
 
 type ProjectActivityImage = {
@@ -1384,7 +1387,7 @@ function formatActivityDateTime(value: string | null) {
 
 const videoShortcodeOrYouTubeUrlPattern =
   /\{(Video|Image|ImageCarousel|ExternalImage)\s+([^{}]+)\}|https?:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\/[^\s<>"']+/gi;
-const quotedAttributePattern = /(\w+)="([^"]*)"/g;
+const quotedAttributePattern = /(\w+)\s*=\s*["\u201c\u201d]([^"\u201c\u201d]*)["\u201c\u201d]/g;
 const trailingUrlPunctuationPattern = /[),.;:!?]+$/;
 const imageNamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const mobileMapControlMinX = 6;
@@ -4000,6 +4003,47 @@ function ImageLightbox({ label, onClose, children, className = '' }: {
   );
 }
 
+function ActivityActionContent({ icon, label }: { icon: 'zoom' | 'progress' | 'strava'; label: string }) {
+  return <>
+    <svg className={`activity-action-icon activity-action-${icon}`} viewBox='0 0 24 24' aria-hidden='true' focusable='false' fill='none' stroke='currentColor' strokeWidth='1.8' strokeLinecap='round' strokeLinejoin='round'>
+      {icon === 'zoom' && <><circle cx='10' cy='10' r='7' /><path d='m15 15 6 6M6 12l3-5 3 4 2-3' /></>}
+      {icon === 'progress' && <><path d='M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z' /><path d='M10 14V6l5 2-5 2' /></>}
+      {icon === 'strava' && <g fill='currentColor' stroke='none'><path d='M8 2 1 14h4l3-5 3 5h4Z' /><path d='m16 22-6-10h4l2 4 2-4h4Z' /></g>}
+    </svg>
+    <span className='activity-action-label'>{label}</span>
+  </>;
+}
+
+function VoyagerSeasonIcon({ activity }: { activity: SelectedProjectActivity }) {
+  if (activity.pfp_type !== 'Voyager') return null;
+  const geometry = activity.geometry_geojson ?? activity.geometry_simplified_medium;
+  const season = getActivitySeason(activity.started_at, geometry?.coordinates[0]?.[1]);
+  if (!season) return null;
+  const label = season[0].toUpperCase() + season.slice(1);
+  return (
+    <span className={`activity-season-icon activity-season-${season}`} role='img' aria-label={label} title={label}>
+      <svg viewBox='0 0 24 24' aria-hidden='true' focusable='false' fill='none' stroke='currentColor' strokeWidth='1.7' strokeLinecap='round' strokeLinejoin='round'>
+        {season === 'winter' && <>
+          <path d='M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M3.6 10.5l4.1-1.1-1.1-4.1M17.4 18.7l-1.1-4.1 4.1-1.1M6.6 18.7l1.1-4.1-4.1-1.1M20.4 10.5l-4.1-1.1 1.1-4.1' />
+        </>}
+        {season === 'summer' && <>
+          <circle cx='12' cy='12' r='4' fill='currentColor' stroke='none' />
+          <path d='M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2.1 2.1m9.8 9.8L19 19M5 19l2.1-2.1m9.8-9.8L19 5' />
+        </>}
+        {season === 'fall' && <>
+          <path d='M20 3C8 2 2 8 5 15c3 7 15 5 15-12Z' fill='currentColor' fillOpacity='.75' />
+          <path d='m3 22 13-14M8 17l-1-5m5 1 5 1' />
+        </>}
+        {season === 'spring' && <>
+          <path d='M12 13v9m0-3c-4 0-5-3-5-3 4 0 5 3 5 3m0-2c4 0 5-3 5-3-4 0-5 3-5 3' stroke='#8fbc3b' />
+          <g fill='currentColor' stroke='none'><circle cx='12' cy='4' r='3' /><circle cx='16' cy='7' r='3' /><circle cx='14.5' cy='11.5' r='3' /><circle cx='9.5' cy='11.5' r='3' /><circle cx='8' cy='7' r='3' /></g>
+          <circle cx='12' cy='8' r='2.3' fill='#ffd447' stroke='none' />
+        </>}
+      </svg>
+    </span>
+  );
+}
+
 type ActivityStoryProps = {
   activity: SelectedProjectActivity;
   onBack: () => void;
@@ -4269,6 +4313,7 @@ function renderActivityParagraph(
           <div className='route-story-video-frame'>
             <iframe
               src={embedUrl}
+              referrerPolicy='strict-origin-when-cross-origin'
               title={caption || 'Activity video'}
               allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
               allowFullScreen
@@ -4397,8 +4442,9 @@ function ActivityStory({
     <article
       className={`route-story${isArriving ? ' route-story-arriving' : ''}`}
     >
-      <p className={`eyebrow ${activityRouteClass}`}>
+      <p className={`eyebrow route-story-category ${activityRouteClass}`}>
         {activity.pfp_type ?? 'Project Far Point Route'}
+        <VoyagerSeasonIcon activity={activity} />
       </p>
       <h2>{activity.trail_name || activity.name}</h2>
       <div className='route-story-meta' aria-label='Route details'>
@@ -4418,29 +4464,35 @@ function ActivityStory({
         {correctedDistance && <span>Distance: {correctedDistance}</span>}
         {distanceMadeGood && <span>Made good: {distanceMadeGood}</span>}
         <button
-          className='route-story-map-link'
+          className='route-story-map-link activity-compact-action'
           type='button'
+          aria-label='Zoom to Activity'
+          title='Zoom to Activity'
           onClick={() => onFocusActivity(activity.id)}
         >
-          Zoom to Activity
+          <ActivityActionContent icon='zoom' label='Zoom to Activity' />
         </button>
         {activity.pfp_type && (
           <button
-            className='route-story-map-link route-story-progress-link'
+            className='route-story-map-link route-story-progress-link activity-compact-action'
             type='button'
+            aria-label='Progress Position'
+            title='Progress Position'
             onClick={() => onFocusProgressPosition(activity.id)}
           >
-            Progress Position
+            <ActivityActionContent icon='progress' label='Progress Position' />
           </button>
         )}
         {activity.strava_url && (
           <a
-            className='route-story-strava-link'
+            className='route-story-strava-link activity-compact-action'
+            aria-label={stravaLinkLabel}
+            title={stravaLinkLabel}
             href={activity.strava_url}
             target='_blank'
             rel='noreferrer noopener'
           >
-            {stravaLinkLabel}
+            <ActivityActionContent icon='strava' label={stravaLinkLabel} />
           </a>
         )}
       </div>
@@ -4804,8 +4856,9 @@ function ProgressStory({
     <article
       className={`route-story progress-story${isArriving ? ' route-story-arriving' : ''}`}
     >
-      <p className={`eyebrow ${activityRouteClass}`}>
+      <p className={`eyebrow route-story-category ${activityRouteClass}`}>
         {activity.pfp_type ?? 'Project Far Point Route'} Progress
+        <VoyagerSeasonIcon activity={activity} />
       </p>
       <h2>{activity.trail_name || activity.name}</h2>
       <div className='route-story-meta' aria-label='Progress actions'>
@@ -4825,18 +4878,22 @@ function ProgressStory({
         {correctedDistance && <span>Distance: {correctedDistance}</span>}
         {distanceMadeGood && <span>Made good: {distanceMadeGood}</span>}
         <button
-          className='route-story-map-link'
+          className='route-story-map-link activity-compact-action'
           type='button'
+          aria-label='Zoom to Activity'
+          title='Zoom to Activity'
           onClick={() => onFocusActivity(activity.id)}
         >
-          Zoom to Activity
+          <ActivityActionContent icon='zoom' label='Zoom to Activity' />
         </button>
         <button
-          className='route-story-map-link route-story-progress-link'
+          className='route-story-map-link route-story-progress-link activity-compact-action'
           type='button'
+          aria-label='Zoom to Progress'
+          title='Zoom to Progress'
           onClick={() => onFocusProgressPosition(activity.id)}
         >
-          Zoom to Progress
+          <ActivityActionContent icon='progress' label='Zoom to Progress' />
         </button>
       </div>
       <dl className='progress-story-facts'>
@@ -5898,13 +5955,11 @@ function App() {
   );
   const handleSearchActivitySelect = useCallback(
     (activity: ProjectActivity) => {
-      setSelectedActivity(activity);
-      setActivityPanelMode('story');
-      setSelectedActivityAnimationKey((currentKey) => currentKey + 1);
+      handleActivitySelect(activity);
       setMapFocusActivityId(activity.id);
       setMapFocusActivityKey((currentKey) => currentKey + 1);
     },
-    [],
+    [handleActivitySelect],
   );
   const handleRecentActivity = useCallback(() => {
     if (!recentActivity) return;
