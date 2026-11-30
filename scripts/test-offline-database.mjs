@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { buildTrailIndex, extractTrailSection } from '../supabase/functions/_shared/trailExtraction.ts';
+import { getActivitySeason } from '../src/activitySeason.ts';
 import { resolveLocalDateTime } from '../supabase/functions/_shared/offlineSubmission.ts';
 import { previewExamples } from '../src/offline/previewExamples.ts';
 
@@ -49,11 +50,38 @@ try {
     '20261116120000_offline_activity_content.sql',
     '20261116130000_offline_request_delete_with_activity.sql',
     '20261119120000_owner_trail_import.sql',
+    '20261128130000_hemisphere_aware_voyager_seasons.sql',
   ]) await pg.exec(sqlFile(name));
   // Supabase supplies existing table privileges through its default grants.
   await pg.exec('grant all on public.project_activities,public.project_activity_images to service_role;');
   await pg.exec(readFileSync(new URL('supabase/imports/te-araroa-2026-27.sql', root), 'utf8'));
   check('actual migrations and Te Araroa import execute successfully');
+  for (const latitude of [-41,0,45]) {
+    for (const day of ['01-15','02-15','03-21','03-22','06-20','06-21','09-21','09-22','12-20','12-21']) {
+      const date = `2027-${day}T12:00:00Z`;
+      const geometry = {type:'LineString',coordinates:[[150,latitude],[150.01,latitude]]};
+      assert.equal(await scalar('select public.pfp_activity_season($1::timestamptz,$2::jsonb) as result',[date,JSON.stringify(geometry)]),getActivitySeason(date,latitude));
+    }
+  }
+  const southernGeometry = JSON.stringify({type:'LineString',coordinates:[[150,-40],[150.01,-40]]});
+  await pg.query(`insert into project_activities(owner_user_id,source,source_activity_id,name,pfp_type,started_at,distance_meters,geometry_geojson,text_description)
+    values ($1,'strava',9900000001,'Southern season test','Voyager','2027-01-15T12:00:00Z',1000,$2,'Keep this description')`,[owner,southernGeometry]);
+  const seasonCredit = (date) => rpc('pfp_distance_made_good_km',[southernGeometry,date,'strava',9900000002,15,1000]);
+  assert.equal(Number(await seasonCredit('2027-02-15T12:00:00Z')),0);
+  assert.equal(Number(await seasonCredit('2027-07-15T12:00:00Z')),1);
+  // Nearby routes on opposite sides of the equator must use physical seasons,
+  // not simply compare calendar months.
+  const nearNorth = JSON.stringify({type:'LineString',coordinates:[[100,0.00001],[100.01,0.00001]]});
+  const nearSouth = JSON.stringify({type:'LineString',coordinates:[[100,-0.00001],[100.01,-0.00001]]});
+  await pg.query(`insert into project_activities(owner_user_id,source,source_activity_id,name,pfp_type,started_at,distance_meters,geometry_geojson)
+    values ($1,'strava',9900000003,'Equator season test','Voyager','2027-01-15T12:00:00Z',1000,$2)`,[owner,nearNorth]);
+  assert.equal(Number(await rpc('pfp_distance_made_good_km',[nearSouth,'2027-02-15T12:00:00Z','strava',9900000004,15,1000])),1);
+  assert.equal(Number(await rpc('pfp_distance_made_good_km',[nearSouth,'2027-07-15T12:00:00Z','strava',9900000004,15,1000])),0);
+  await pg.exec(sqlFile('20261128130000_hemisphere_aware_voyager_seasons.sql'));
+  assert.equal(await scalar("select text_description as result from project_activities where source_activity_id=9900000001"),'Keep this description');
+  await pg.exec('delete from project_activities where source_activity_id in (9900000001,9900000003)');
+  check('hemisphere-aware seasons: frontend/SQL cutoff parity, New Zealand summer, equator overlap credit, and migration replay');
+
   const trail = await scalar("select id as result from public.trails where code='TA'");
   const originalVersion = await scalar("select current_version_id as result from public.trails where code='TA'");
   const feature = JSON.parse(readFileSync(new URL('public/TeAraroaTrail_2026_27.geojson', root), 'utf8'));
