@@ -1,0 +1,53 @@
+Extra Credit setup
+
+1. In Supabase SQL Editor, open a new query, paste the contents of
+   supabase/migrations/20261201140000_extra_credit_ledger.sql and run it once.
+   It creates the ledger and its owner-only recording/correction functions.
+   No Edge Function deployment is needed for Extra Credit.
+
+2. Deploy the updated frontend through the existing GitHub Pages workflow.
+   Until the SQL is installed, the card displays a setup message and logging
+   stays unavailable. Existing Voyager and Far Point Trail progress still loads.
+
+3. Sign in as the project owner. Open Progress on mobile, or the Extra Credit
+   card above the globe on desktop, and choose Manage Extra Credit.
+
+Recording distance
+- Treadmill walk / run: enter miles or kilometers, date, and notes or a Strava
+  reference. Miles are converted to kilometers and stored to the nearest meter.
+- Repeated walking segment: manually record only the portion that did not
+  receive direct journey credit. Imports do not automatically create ledger entries.
+- Previously accrued Extra Credit: bring forward your existing available reserve
+  once. Exclude amounts already used on a journey or recorded in this ledger.
+- Transfer to a journey: enter the completed non-walking segment's distance,
+  destination, date and description. The transfer subtracts from the reserve and
+  adds exactly that distance to the destination's total and virtual map path.
+  Do not transfer a segment that already has direct credit. These are standalone
+  ledger entries; they do not import a GPS track or attach to a Strava activity.
+
+History and corrections
+- History and balances are public; recording and correction are owner-only.
+  Notes are visible publicly, just like activity descriptions.
+- Correct entry removes the selected entry after confirmation. Then log its
+  replacement. Transfers are reversed in both balances. An earned entry cannot
+  be removed while doing so would leave the reserve negative.
+- Repeated submits with the same request identifier are idempotent, and
+  transfers serialize in the database to prevent concurrent overspending.
+
+Map and progress
+- Amber is Extra Credit. The equator starts at Greenwich and runs eastward.
+- Muted amber represents transferred distance; bright amber is still available.
+- The bar and map show the first equatorial lap (40,075.017 km); totals continue
+  accumulating beyond one lap. No artificial ten-year target is imposed.
+- Journey totals include transfers. Dated transfers also shift the virtual
+  progress positions of walking activities on that date or later (UTC dates).
+
+Verification
+- node --experimental-strip-types scripts/test-extra-credit.mjs
+  Uses the isolated PGlite installation in the OS temp directory
+  pfp-geometry-db-test (same dependency pattern as existing database checks).
+- node scripts/test-extra-credit-browser.mjs
+  Uses Playwright from the OS temp directory pfp-browser-test and installed
+  Chrome. Tests real components with a fake ledger transport, at 1440, 390,
+  and 320 pixels, without writing to Supabase. Screenshots go to artifacts/.
+- npm run build
