@@ -1,6 +1,7 @@
 export const equatorKilometers = 40075.017;
 export const extraCreditColor = [246, 183, 80, 1];
 export type CreditEntry = {
+  automatic?: boolean;
   id: string; kind: 'treadmill' | 'repeat' | 'opening' | 'transfer';
   kilometers: number | string; occurred_on: string; description: string;
   destination: 'Voyager' | 'Far Point Trail' | null;

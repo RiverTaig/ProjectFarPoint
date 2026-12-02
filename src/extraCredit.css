@@ -367,11 +367,45 @@
   }
 }
 
+.journey-summary-heading {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  align-items:baseline;
+  gap:4px 16px;
+  margin-bottom:7px;
+}
+
+.journey-summary-heading .summary-kicker {
+  margin-bottom:0;
+}
+
 .credit-journey-note {
-  margin:8px 0 0;
-  color:#c8c5bd;
-  font-size:.875rem;
+  color:#f6c77c;
+  font-size:.75rem;
   line-height:1.5;
+}
+
+.credit-inline-link {
+  display:inline;
+  padding:5px 0;
+  border:0;
+  background:none;
+  color:inherit;
+  font:inherit;
+  text-decoration:underline;
+  text-underline-offset:3px;
+  cursor:pointer;
+}
+
+.credit-inline-link:focus-visible {
+  outline:2px solid #f6c77c;
+  outline-offset:3px;
+  border-radius:2px;
+}
+
+@media(max-width:600px) {
+  .credit-account-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 
 .credit-dialog-header {
@@ -397,4 +431,63 @@
 
 .credit-explanation p {
   margin:8px 0 14px;
+}
+
+.credit-repeat-example {
+  margin:20px 0;
+  padding:16px;
+  border:1px solid #ffffff20;
+  border-radius:10px;
+  background:#ffffff03;
+}
+
+.credit-repeat-example figcaption {
+  font-weight:650;
+  color:#fff8eb;
+  margin-bottom:16px;
+}
+
+.credit-example-route {
+  margin:12px 0;
+  color:#c8cdd5;
+  font-size:.875rem;
+}
+
+.credit-example-route svg {
+  display:block;
+  width:100%;
+  max-width:440px;
+  height:auto;
+  margin-top:6px;
+}
+
+.credit-example-key {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 20px;
+  margin:12px 0;
+  font-size:.875rem;
+}
+
+.credit-example-key i {
+  display:inline-block;
+  width:20px;
+  height:4px;
+  margin-right:8px;
+  vertical-align:middle;
+}
+
+.credit-repeat-swatch { background:#f6b750; }
+.credit-new-swatch { background:#33c6ff; }
+.credit-repeat-example p { font-size:.875rem; }
+
+.credit-owner-entries {
+  margin-top:20px;
+}
+
+.credit-owner-entries>summary {
+  cursor:pointer;
+  color:#c8c5bd;
+  font-size:.875rem;
+  padding:8px 0;
 }

@@ -16,6 +16,11 @@ try {
  insert into auth.users values('${owner}','rivermadsen23@gmail.com',now()),('${other}','other@example.com',now());
  grant usage on schema auth to anon,authenticated;`);
  await pg.exec(readFileSync(new URL('../supabase/migrations/20261201140000_extra_credit_ledger.sql',import.meta.url),'utf8'));
+ await pg.exec(`create table public.project_activities(
+ id uuid primary key default gen_random_uuid(), owner_user_id uuid, name text,
+ pfp_type text, sport_type text, started_at timestamptz, corrected_distance numeric,
+ distance_made_good numeric, superseded_by_activity_id uuid);`);
+ await pg.exec(readFileSync(new URL('../supabase/migrations/20261201150000_automatic_repeat_credit.sql',import.meta.url),'utf8'));
  await pg.exec(`set role authenticated; set request.jwt.claim.sub='${owner}';`);
  const add=(kind,km,dest=null,id=crypto.randomUUID())=>pg.query('select pfp_record_extra_credit($1,$2,$3,$4,$5,$6)',[kind,km,'2026-12-01','Documented session',dest,id]);
  const id=crypto.randomUUID();
@@ -41,6 +46,29 @@ try {
  await pg.exec('set role anon');
  assert.equal((await pg.query('select * from extra_credit_entries')).rows.length,4);
  await assert.rejects(add('treadmill',1),/permission denied/);
+ await pg.exec(`reset role;
+ insert into project_activities(owner_user_id,name,pfp_type,sport_type,started_at,corrected_distance,distance_made_good)
+ values ('${owner}','Repeat','Voyager','Walk',now(),10,3),
+ ('${owner}','Season eligible','Voyager','Hike',now(),10,10),
+ ('${owner}','Unprocessed','Voyager','Walk',now(),10,null),
+ ('${owner}','Kayak','Voyager','Kayaking',now(),10,0),
+ ('${other}','Other owner','Voyager','Walk',now(),10,0),
+ ('${owner}','Trail repeat','Far Point Trail','Hike',now(),5,2);
+ set role anon;`);
+ let automatic=(await pg.query('select * from extra_credit_ledger where automatic')).rows;
+ assert.equal(automatic.length,2);
+ assert.equal(creditSummary(automatic).earned,10);
+ assert.equal((await pg.query('select * from extra_credit_ledger where automatic')).rows.length,2,'refresh does not duplicate credit');
+ await pg.exec(`set role authenticated; set request.jwt.claim.sub='${owner}';`);
+ await add('transfer',110,'Voyager'); // 101.093 manual + 10 automatic
+ await assert.rejects(add('transfer',2,'Voyager'),/Insufficient/);
+ await pg.exec(`reset role; update project_activities set distance_made_good=5 where name='Repeat';`);
+ assert.equal(creditSummary((await pg.query('select * from extra_credit_ledger where automatic')).rows).earned,8);
+ await pg.exec(`update project_activities set superseded_by_activity_id=gen_random_uuid() where name='Repeat';`);
+ assert.equal(creditSummary((await pg.query('select * from extra_credit_ledger where automatic')).rows).earned,3);
+ await pg.exec(`delete from project_activities where name='Trail repeat';`);
+ assert.equal((await pg.query('select * from extra_credit_ledger where automatic')).rows.length,0);
+ console.log('PASS: automatic historical/future repeats, seasonal credit, null exclusion, owner/sport filtering, corrections, supersession, deletion and transfer validation');
  console.log('PASS: durable earning, transfers, idempotent retries, overspend protection, correction rules and public/owner permissions');
  for(const [start,end] of [[0,equatorKilometers],[0,10],[100,6000],[19000,22000],[21000,30000]]){
   const paths=equatorPaths(start,end);
