@@ -842,6 +842,19 @@ Deno.serve(async (request) => {
         throw distanceMadeGoodError;
       }
       distanceMadeGood = cleanNumber(calculatedDistanceMadeGood);
+    } else if (pfpType === "Far Point Trail") {
+      const { data: calculatedDistanceMadeGood, error: distanceMadeGoodError } = await serviceClient.rpc("pfp_offline_far_point_credit_km", {
+        p_owner: user.id,
+        p_geometry: geometry,
+        p_started: startedAt,
+        p_source: "strava_route",
+        p_source_id: routeIdString,
+        p_distance: route.distance
+      });
+      if (distanceMadeGoodError) {
+        throw distanceMadeGoodError;
+      }
+      distanceMadeGood = cleanNumber(calculatedDistanceMadeGood);
     }
     const { data: importedActivity, error: upsertError } = await serviceClient.from("project_activities").upsert(
       {

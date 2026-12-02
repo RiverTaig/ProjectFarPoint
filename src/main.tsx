@@ -243,7 +243,7 @@ const voyagerStart: LatLon = {
 };
 
 const voyagerWaypoint: LatLon = {
-  latitude: 18.475473,
+  latitude: -2.475473,
   longitude: -66.263427,
 };
 
@@ -3285,7 +3285,7 @@ function AddActivityPage({ session }: AddActivityPageProps) {
     const activityId = selectedActivity.id;
     let cancelled = false;
     setIsLoadingContent(true);
-    setContentMessage('Loading Strava description and photos…');
+    setContentMessage('Loading Strava description and photosï¿½');
     void (async () => {
       try {
         const { data, error } = await client.functions.invoke('strava-activity-content', { body: { activityId } });
@@ -3905,7 +3905,7 @@ function AddActivityPage({ session }: AddActivityPageProps) {
 
                             <label className='activity-image-file-field'>
                               <ActivityImagePreview file={image.file} />
-                              <span>File{image.file ? ` — ${image.file.name}` : ''}</span>
+                              <span>File{image.file ? ` ï¿½ ${image.file.name}` : ''}</span>
                               <input
                                 type='file'
                                 accept='image/jpeg,image/png,image/webp,image/gif'
