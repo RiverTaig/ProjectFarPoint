@@ -5,18 +5,31 @@ Extra Credit setup
    It creates the ledger and its owner-only recording/correction functions.
    No Edge Function deployment is needed for Extra Credit.
 
+1b. For automatic repeat credit, also run
+   supabase/migrations/20261201150000_automatic_repeat_credit.sql.
+   Existing and future activity repeats then appear without a backfill or reimport.
+   Review any manually entered repeat/opening balances first to avoid double counting.
+
 2. Deploy the updated frontend through the existing GitHub Pages workflow.
    Until the SQL is installed, the card displays a setup message and logging
    stays unavailable. Existing Voyager and Far Point Trail progress still loads.
 
-3. Sign in as the project owner. Open Progress on mobile, or the Extra Credit
-   card above the globe on desktop, and choose Manage Extra Credit.
+3. Sign in as the project owner. Open Progress on mobile or the journey progress panels on desktop.
+   Click extra-credit in either journey panel to see the balance, treadmill miles,
+   allocations to each journey, a repeat-segment illustration, and owner recording
+   controls. Visitors do not see an activity list. Owner corrections are under
+   the collapsed Manage recorded entries section (manual entries only).
 
 Recording distance
 - Treadmill walk / run: enter miles or kilometers, date, and notes or a Strava
   reference. Miles are converted to kilometers and stored to the nearest meter.
-- Repeated walking segment: manually record only the portion that did not
-  receive direct journey credit. Imports do not automatically create ledger entries.
+- Repeated walking segments: automatically derived from recorded distance minus
+  journey credit for walking/running activities with a completed credit calculation.
+  Voyager season-eligible repeats stay in journey credit. Unprocessed activities
+  are excluded. Corrections, supersession, and deletion update the derived reserve.
+  If corrections reduce earned credit below prior transfers, new transfers are
+  blocked until those transfers are corrected. Automatic entries cannot be removed
+  independently of their source activities.
 - Previously accrued Extra Credit: bring forward your existing available reserve
   once. Exclude amounts already used on a journey or recorded in this ledger.
 - Transfer to a journey: enter the completed non-walking segment's distance,

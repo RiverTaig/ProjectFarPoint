@@ -1,0 +1,45 @@
+.activity-category-row {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  container-type:inline-size;
+  margin-bottom:18px;
+}
+.route-story .activity-category-row > .route-story-category {
+  margin:0;
+  white-space:nowrap;
+  min-width:0;
+}
+.activity-overlap-nav {
+  display:flex;
+  align-items:center;
+  gap:4px;
+  max-width:100%;
+  color:#f6c77c;
+  font-size:.8rem;
+  line-height:1.5;
+}
+.activity-overlap-nav span { text-align:center; }
+.activity-overlap-nav button {
+  flex:none;
+  width:36px;
+  min-height:44px;
+  padding:4px;
+  border:1px solid transparent;
+  border-radius:6px;
+  background:transparent;
+  color:inherit;
+  font:inherit;
+  font-size:1.25rem;
+  cursor:pointer;
+}
+.activity-overlap-nav button:hover { background:#f6b75015; border-color:#f6b75050; }
+.activity-overlap-nav button:focus-visible { outline:2px solid #f6c77c; outline-offset:2px; }
+
+@container (max-width:560px) {
+  .activity-overlap-context,.activity-category-context { display:none; }
+  .activity-overlap-nav { flex:none; gap:0; white-space:nowrap; }
+  .activity-overlap-nav button { width:30px; }
+  .activity-category-row > .route-story-category { font-size:.7rem; letter-spacing:.08em; }
+}

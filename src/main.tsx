@@ -29,11 +29,14 @@ import type LayerView from '@arcgis/core/views/layers/LayerView.js';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabaseClient';
 import { getActivitySeason } from './activitySeason';
-import { ExtraCreditCard, ExtraCreditManager, useCreditLedger, type CreditLedger } from './ExtraCredit';
+import { ExtraCreditLink, ExtraCreditManager, useCreditLedger, type CreditLedger } from './ExtraCredit';
 import { equatorPaths, equatorKilometers, extraCreditColor, type CreditEntry } from './creditLedger';
 import './styles.css';
 import OfflinePreview from './offline/OfflinePreview';
 import ImportTrailPage from './ImportTrailPage';
+import ActivityEditor from './ActivityEditor';
+import ActivityOverlapNavigator from './ActivityOverlapNavigator';
+import { uniqueActivitiesAtPoint, cycleActivityIndex } from './activityOverlaps';
 import { listFarPointTrails, loadTrailGeometry } from './trailCatalog';
 
 type LatLon = {
@@ -154,6 +157,7 @@ type SearchSortDirection = 'asc' | 'desc';
 type ActivityPanelMode = 'story' | 'progress';
 
 type SearchPanelProps = {
+  activityRevision: number;
   onActivitySelect: (activity: ProjectActivity) => void;
 };
 
@@ -1589,8 +1593,8 @@ type GlobeViewProps = {
   journeyProgress: JourneyProgressSummary;
   extraCredit: { earned: number; transferred: number };
   onActivitySelect: (activity: SelectedProjectActivity) => void;
+  onMapActivitiesSelect: (activities: SelectedProjectActivity[], mode: ActivityPanelMode) => void;
   onGlobeReadyChange: (isReady: boolean) => void;
-  onProgressActivitySelect: (activity: SelectedProjectActivity) => void;
 };
 
 function GlobeView({
@@ -1604,7 +1608,7 @@ function GlobeView({
   extraCredit,
   onActivitySelect,
   onGlobeReadyChange,
-  onProgressActivitySelect,
+  onMapActivitiesSelect,
 }: GlobeViewProps) {
   const sceneNode = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<SceneView | null>(null);
@@ -2639,7 +2643,9 @@ function GlobeView({
         30000,
       );
     });
+    let clickSequence = 0;
     const clickHandle = view.on('click', async (event) => {
+      const sequence = ++clickSequence;
       if (
         !importedActivitiesLayer &&
         progressMarkerLayer.graphics.length === 0
@@ -2652,10 +2658,20 @@ function GlobeView({
           ? [progressMarkerLayer, importedActivitiesLayer]
           : progressMarkerLayer,
       });
+      if (isDestroyed || sequence !== clickSequence) return;
+      const activitiesAtPoint = (progress: boolean) => uniqueActivitiesAtPoint(
+        hitTest.results.flatMap(result => {
+          const graphic = 'graphic' in result ? result.graphic : null;
+          const activity = graphic?.attributes?.activity as SelectedProjectActivity | undefined;
+          return activity && Boolean(graphic?.attributes?.isProgressPosition) === progress ? [activity] : [];
+        }),
+      );
+      const progressHits = activitiesAtPoint(true);
+      const routeHits = activitiesAtPoint(false);
       const progressResult = hitTest.results.find((result) => {
         const graphic = 'graphic' in result ? result.graphic : null;
 
-        return Boolean(graphic?.attributes?.isProgressPosition);
+        return Boolean(graphic?.attributes?.isProgressPosition) && graphic?.attributes?.activityId === progressHits[0]?.id;
       });
       const progressGraphic =
         progressResult && 'graphic' in progressResult
@@ -2689,7 +2705,7 @@ function GlobeView({
           true,
         );
         selectedProgressGraphic.current = progressGraphic;
-        onProgressActivitySelect(progressActivity);
+        onMapActivitiesSelect(progressHits, 'progress');
         view
           .goTo(
             {
@@ -2711,7 +2727,7 @@ function GlobeView({
       const activityResult = hitTest.results.find((result) => {
         const graphic = 'graphic' in result ? result.graphic : null;
 
-        return Boolean(graphic?.attributes?.activityId);
+        return !graphic?.attributes?.isProgressPosition && graphic?.attributes?.activityId === routeHits[0]?.id;
       });
       const graphic =
         activityResult && 'graphic' in activityResult
@@ -2722,6 +2738,7 @@ function GlobeView({
         | undefined;
 
       if (!graphic || !activity) {
+        onMapActivitiesSelect([], 'story');
         return;
       }
 
@@ -2739,7 +2756,7 @@ function GlobeView({
         true,
       );
       selectedActivityGraphic.current = graphic;
-      onActivitySelect(activity);
+      onMapActivitiesSelect(routeHits, 'story');
     });
     const testActivityButton = document.createElement('button');
     testActivityButtonRef.current = testActivityButton;
@@ -2858,7 +2875,7 @@ function GlobeView({
       view.destroy();
       farPointTrailUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [onActivitySelect, onGlobeReadyChange, onProgressActivitySelect]);
+  }, [onActivitySelect, onGlobeReadyChange, onMapActivitiesSelect]);
 
   return (
     <div
@@ -4088,10 +4105,13 @@ function VoyagerSeasonIcon({ activity }: { activity: SelectedProjectActivity }) 
 
 type ActivityStoryProps = {
   activity: SelectedProjectActivity;
+  session: Session | null;
+  onActivitySaved: (activity: SelectedProjectActivity) => void;
   onBack: () => void;
   onFocusActivity: (activityId: string) => void;
   onFocusProgressPosition: (activityId: string) => void;
   isArriving?: boolean;
+  activityNavigation?: ReactNode;
 };
 
 const SHOW_FUNDRAISER = false;
@@ -4450,12 +4470,15 @@ function useProjectActivityImages(activityId: string) {
 
 function ActivityStory({
   activity,
+  session,
+  onActivitySaved,
   onBack,
   onFocusActivity,
   onFocusProgressPosition,
   isArriving = false,
+  activityNavigation,
 }: ActivityStoryProps) {
-  const { activityImages } = useProjectActivityImages(activity.id);
+  const { activityImages, reloadActivityImages } = useProjectActivityImages(activity.id);
   const [activeImage, setActiveImage] = useState<ProjectActivityImage | null>(
     null,
   );
@@ -4484,10 +4507,13 @@ function ActivityStory({
     <article
       className={`route-story${isArriving ? ' route-story-arriving' : ''}`}
     >
+      <div className='activity-category-row'>
       <p className={`eyebrow route-story-category ${activityRouteClass}`}>
         {activity.pfp_type ?? 'Project Far Point Route'}
         <VoyagerSeasonIcon activity={activity} />
       </p>
+      {activityNavigation}
+      </div>
       <h2>{activity.trail_name || activity.name}</h2>
       <div className='route-story-meta' aria-label='Route details'>
         <button
@@ -4538,6 +4564,7 @@ function ActivityStory({
           </a>
         )}
       </div>
+      {isProjectOwner(session) && <ActivityEditor activity={activity} images={activityImages} onSaved={updated => onActivitySaved({ ...activity, ...updated })} onImagesChanged={reloadActivityImages} />}
       <div className='route-story-copy'>
         {paragraphs.flatMap<ReactNode>((paragraph, index) =>
           renderActivityParagraph(
@@ -4579,6 +4606,7 @@ type ProgressStoryProps = {
   onFocusProgressPosition: (activityId: string) => void;
   onProgressStorySaved: (activity: SelectedProjectActivity) => void;
   isArriving?: boolean;
+  activityNavigation?: ReactNode;
 };
 
 function ProgressStory({
@@ -4590,6 +4618,7 @@ function ProgressStory({
   onFocusProgressPosition,
   onProgressStorySaved,
   isArriving = false,
+  activityNavigation,
 }: ProgressStoryProps) {
   const { activityImages, reloadActivityImages } = useProjectActivityImages(
     activity.id,
@@ -4898,10 +4927,13 @@ function ProgressStory({
     <article
       className={`route-story progress-story${isArriving ? ' route-story-arriving' : ''}`}
     >
+      <div className='activity-category-row'>
       <p className={`eyebrow route-story-category ${activityRouteClass}`}>
-        {activity.pfp_type ?? 'Project Far Point Route'} Progress
+        {activity.pfp_type ?? 'Project Far Point Route'}<span className='activity-category-context'> Progress</span>
         <VoyagerSeasonIcon activity={activity} />
       </p>
+      {activityNavigation}
+      </div>
       <h2>{activity.trail_name || activity.name}</h2>
       <div className='route-story-meta' aria-label='Progress actions'>
         <button
@@ -5086,7 +5118,6 @@ function ProgressStory({
 type JourneySummaryProps = {
   progress: JourneyProgressSummary;
   creditLedger: CreditLedger;
-  owner: boolean;
   onCreditOpen: () => void;
 };
 
@@ -5100,7 +5131,7 @@ function getJourneyProgressDetails(distanceKilometers: number) {
   };
 }
 
-function JourneySummary({ progress, creditLedger, owner, onCreditOpen }: JourneySummaryProps) {
+function JourneySummary({ progress, creditLedger, onCreditOpen }: JourneySummaryProps) {
   const voyagerProgress = getJourneyProgressDetails(progress.Voyager);
   const farPointProgress = getJourneyProgressDetails(
     progress['Far Point Trail'],
@@ -5109,7 +5140,7 @@ function JourneySummary({ progress, creditLedger, owner, onCreditOpen }: Journey
   return (
     <aside className='journey-summary' aria-label='Project route summary'>
       <div className='summary-item summary-voyager'>
-        <span className='summary-kicker journey-voyager'>Voyager</span>
+        <div className='journey-summary-heading'><span className='summary-kicker journey-voyager'>Voyager</span><ExtraCreditLink ledger={creditLedger} journey='Voyager' onOpen={onCreditOpen} /></div>
         <span className='summary-label'>New Zealand to Spain</span>
         <span className='summary-progress-text'>
           <strong>{voyagerProgress.distanceLabel}</strong> of 20,038 km
@@ -5121,12 +5152,9 @@ function JourneySummary({ progress, creditLedger, owner, onCreditOpen }: Journey
             style={{ width: voyagerProgress.progressWidth }}
           />
         </span>
-        {creditLedger.summary.destinations.Voyager > 0 && <p className='credit-journey-note'>Includes {formatKilometers(creditLedger.summary.destinations.Voyager)} from Extra Credit</p>}
       </div>
       <div className='summary-item summary-far-point'>
-        <span className='summary-kicker journey-far-point'>
-          Far Point Trail
-        </span>
+        <div className='journey-summary-heading'><span className='summary-kicker journey-far-point'>Far Point Trail</span><ExtraCreditLink ledger={creditLedger} journey='Far Point Trail' onOpen={onCreditOpen} /></div>
         <span className='summary-label'>New Zealand to Spain</span>
         <span className='summary-progress-text'>
           <strong>{farPointProgress.distanceLabel}</strong> of 20,038 km
@@ -5138,7 +5166,6 @@ function JourneySummary({ progress, creditLedger, owner, onCreditOpen }: Journey
             style={{ width: farPointProgress.progressWidth }}
           />
         </span>
-        {creditLedger.summary.destinations['Far Point Trail'] > 0 && <p className='credit-journey-note'>Includes {formatKilometers(creditLedger.summary.destinations['Far Point Trail'])} from Extra Credit</p>}
       </div>
       <div className='summary-route'>
         <span className='route-dot route-dot-start' />
@@ -5147,7 +5174,6 @@ function JourneySummary({ progress, creditLedger, owner, onCreditOpen }: Journey
         <span className='route-line route-line-far-point' />
         <span className='route-dot route-dot-end' />
       </div>
-      <ExtraCreditCard ledger={creditLedger} owner={owner} onOpen={onCreditOpen} />
     </aside>
   );
 }
@@ -5212,7 +5238,7 @@ function uniqueSorted(values: Array<string | null | undefined>) {
   ).sort((left, right) => left.localeCompare(right));
 }
 
-function SearchPanel({ onActivitySelect }: SearchPanelProps) {
+function SearchPanel({ onActivitySelect, activityRevision }: SearchPanelProps) {
   const [activities, setActivities] = useState<ProjectActivity[]>([]);
   const [projectPath, setProjectPath] = useState<ProjectPathFilter>('');
   const [nameQuery, setNameQuery] = useState('');
@@ -5292,7 +5318,7 @@ function SearchPanel({ onActivitySelect }: SearchPanelProps) {
     return () => {
       isCancelled = true;
     };
-  }, []);
+  }, [activityRevision]);
 
   const pathActivities = useMemo(
     () =>
@@ -5710,6 +5736,10 @@ function SearchPanel({ onActivitySelect }: SearchPanelProps) {
 function App() {
   const session = useSupabaseSession();
   const creditLedger = useCreditLedger();
+  const [activityRevision, setActivityRevision] = useState(0);
+  const [activitiesAtClick, setActivitiesAtClick] = useState<{ activities: SelectedProjectActivity[]; mode: ActivityPanelMode } | null>(null);
+  const cycleFocus = useRef<'previous' | 'next' | null>(null);
+  const editedActivities = useRef(new globalThis.Map<string, SelectedProjectActivity>());
   const [creditOpen, setCreditOpen] = useState(false);
   const mobileShellRef = useRef<HTMLElement | null>(null);
   const isDraggingMapControl = useRef(false);
@@ -5990,7 +6020,9 @@ function App() {
 
   const handleActivitySelect = useCallback(
     (activity: SelectedProjectActivity) => {
-      setSelectedActivity(activity);
+      setActivitiesAtClick(null);
+      cycleFocus.current = null;
+      setSelectedActivity(editedActivities.current.get(activity.id) ?? activity);
       setActivityPanelMode('story');
       setSelectedActivityAnimationKey((currentKey) => currentKey + 1);
       setMobileMode('project');
@@ -6000,7 +6032,9 @@ function App() {
   );
   const handleProgressActivitySelect = useCallback(
     (activity: SelectedProjectActivity) => {
-      setSelectedActivity(activity);
+      setActivitiesAtClick(null);
+      cycleFocus.current = null;
+      setSelectedActivity(editedActivities.current.get(activity.id) ?? activity);
       setActivityPanelMode('progress');
       setSelectedActivityAnimationKey((currentKey) => currentKey + 1);
       setMobileMode('project');
@@ -6008,6 +6042,22 @@ function App() {
     },
     [],
   );
+  const handleMapActivitiesSelect = useCallback((activities: SelectedProjectActivity[], mode: ActivityPanelMode) => {
+    if (!activities.length) { setActivitiesAtClick(null); cycleFocus.current = null; return; }
+    if (mode === 'progress') handleProgressActivitySelect(activities[0]);
+    else handleActivitySelect(activities[0]);
+    setActivitiesAtClick(activities.length > 1 ? { activities, mode } : null);
+  }, [handleActivitySelect, handleProgressActivitySelect]);
+  const clickActivityIndex = activitiesAtClick?.activities.findIndex(activity => activity.id === selectedActivity?.id) ?? -1;
+  const activityNavigation = activitiesAtClick && clickActivityIndex >= 0 ? <ActivityOverlapNavigator
+    index={clickActivityIndex} count={activitiesAtClick.activities.length} restoreFocus={cycleFocus}
+    onCycle={direction => {
+      const index = cycleActivityIndex(clickActivityIndex, direction, activitiesAtClick.activities.length);
+      const activity = activitiesAtClick.activities[index];
+      setSelectedActivity(editedActivities.current.get(activity.id) ?? activity);
+      setActivityPanelMode(activitiesAtClick.mode);
+    }}
+  /> : null;
   const handleSearchActivitySelect = useCallback(
     (activity: ProjectActivity) => {
       handleActivitySelect(activity);
@@ -6034,17 +6084,21 @@ function App() {
   }, []);
   const handleBackToIntro = useCallback(() => {
     setSelectedActivity(null);
+    setActivitiesAtClick(null);
+    cycleFocus.current = null;
     setActivityPanelMode('story');
   }, []);
   const handleProgressStorySaved = useCallback(
     (activity: SelectedProjectActivity) => {
+      editedActivities.current.set(activity.id, activity);
+      setActivityRevision(value => value + 1);
       setSelectedActivity(activity);
       setAllProjectActivities((currentActivities) =>
         currentActivities.map((currentActivity) =>
           currentActivity.id === activity.id
             ? {
                 ...currentActivity,
-                progress_story: activity.progress_story,
+                ...activity,
               }
             : currentActivity,
         ),
@@ -6219,6 +6273,7 @@ function App() {
             <ProgressStory
               key={`${selectedActivity.id}-${selectedActivityAnimationKey}-progress`}
               activity={selectedActivity}
+              activityNavigation={activityNavigation}
               progressPosition={selectedProgressPosition}
               session={session}
               onBack={handleBackToIntro}
@@ -6231,6 +6286,9 @@ function App() {
             <ActivityStory
               key={`${selectedActivity.id}-${selectedActivityAnimationKey}-story`}
               activity={selectedActivity}
+              activityNavigation={activityNavigation}
+              session={session}
+              onActivitySaved={handleProgressStorySaved}
               onBack={handleBackToIntro}
               onFocusActivity={handleActivityFocus}
               onFocusProgressPosition={handleProgressPositionFocus}
@@ -6241,10 +6299,10 @@ function App() {
               <h2>OVERVIEW</h2>
               <p>
                 Project Far Point is a geo-blog documenting my multi-year
-                retirement-dream of walking, kayaking, and rafting a cumulative
+                retirement-dream of walking a cumulative
                 distance equal to the circumference of the Earth: 40,076
                 kilometers (24,902 miles). Over that time, thousands of
-                excursions will become the real-world steps and strokes for two
+                excursions will become the real-world steps for two
                 imagined journeys -{' '}
                 <strong className='journey-voyager'>Voyager</strong> and the
                 <strong className='journey-far-point'>
@@ -6311,7 +6369,9 @@ function App() {
                     <strong>Permitted Activities:</strong>{' '}
                     Only outdoor walking, hiking, jogging, and running qualify
                     for direct distance credit on Voyager and the Far Point
-                    Trail.
+                    Trail.  Other non-motorized outdoor activities, such as kayaking or rafting, do not qualify 
+                    for <i>direct distance credit</i> but may be shown on the map when backed by "extra credit" as described below.
+                    
                   </li>
                   <li>
                     <strong>Direction of Travel:</strong>
@@ -6330,7 +6390,7 @@ function App() {
                   <li>
                     <strong>Repeated Segments:</strong>
                     {' '}On the Far Point Trail, repeated travel over the same
-                    segment does not earn additional distance credit. On
+                    segment or in reversed direction does not earn additional distance credit. On
                     Voyager, repeated segments qualify for additional credit
                     only when completed in a different season (winter, spring,
                     summer, or fall).
@@ -6339,11 +6399,11 @@ function App() {
                     <strong>Extra Credit:</strong>
                     {' '}Distance traveled on repeated segments that does not qualify
                     for direct credit is accumulated as <em>extra credit</em>.
-                    Treadmill kilometers also qualify as extra credit. These
+                    Indoor running or walking on a treadmill also qualifies as extra credit. These
                     credits may be applied to either Voyager or the Far Point
-                    Trail to account for sections where walking is impractical,
-                    such as kayaking or river rafting routes. All credited
-                    distance must ultimately be supported by an equivalent
+                    Trail to account for sections where walking was not the mode of travel,
+                    such as kayaking or river rafting routes. In this way, all credited
+                    distance is ultimately supported by an equivalent
                     distance walked, hiked, jogged, or run.
                   </li>
                   <li>
@@ -6394,10 +6454,10 @@ function App() {
         <div
           className={`desktop-search-content${desktopContentTab === 'story' ? ' desktop-search-content-hidden' : ''}`}
         >
-          <SearchPanel onActivitySelect={handleSearchActivitySelect} />
+          <SearchPanel onActivitySelect={handleSearchActivitySelect} activityRevision={activityRevision} />
         </div>
         <div className='mobile-mode-content mobile-progress-content'>
-          <JourneySummary progress={animatedJourneyProgress} creditLedger={creditLedger} owner={isProjectOwner(session)} onCreditOpen={() => setCreditOpen(true)} />
+          <JourneySummary progress={animatedJourneyProgress} creditLedger={creditLedger} onCreditOpen={() => setCreditOpen(true)} />
         </div>
         {SHOW_FUNDRAISER && (
           <div className='mobile-mode-content mobile-donate-content'>
@@ -6405,7 +6465,7 @@ function App() {
           </div>
         )}
         <div className='mobile-mode-content mobile-search-content'>
-          <SearchPanel onActivitySelect={handleSearchActivitySelect} />
+          <SearchPanel onActivitySelect={handleSearchActivitySelect} activityRevision={activityRevision} />
         </div>
       </section>
       <section
@@ -6413,7 +6473,7 @@ function App() {
         aria-label='Project progress and map'
       >
         <div className='experience-top'>
-          <JourneySummary progress={animatedJourneyProgress} creditLedger={creditLedger} owner={isProjectOwner(session)} onCreditOpen={() => setCreditOpen(true)} />
+          <JourneySummary progress={animatedJourneyProgress} creditLedger={creditLedger} onCreditOpen={() => setCreditOpen(true)} />
           {SHOW_FUNDRAISER && <CharityPanel />}
         </div>
         <div className='globe-panel' aria-label='Interactive 3D globe'>
@@ -6452,8 +6512,8 @@ function App() {
             journeyProgress={journeyProgress}
             extraCredit={creditLedger.summary}
             onActivitySelect={handleActivitySelect}
+            onMapActivitiesSelect={handleMapActivitiesSelect}
             onGlobeReadyChange={handleGlobeReadyChange}
-            onProgressActivitySelect={handleProgressActivitySelect}
           />
         </div>
       </section>
