@@ -37,6 +37,7 @@ import ImportTrailPage from './ImportTrailPage';
 import ActivityEditor from './ActivityEditor';
 import ActivityOverlapNavigator from './ActivityOverlapNavigator';
 import { uniqueActivitiesAtPoint, cycleActivityIndex } from './activityOverlaps';
+import { attachActivityDirectionOverlay } from './activityDirectionOverlay';
 import { listFarPointTrails, loadTrailGeometry } from './trailCatalog';
 
 type LatLon = {
@@ -1630,6 +1631,7 @@ function GlobeView({
   const farPointProgressGraphic = useRef<Graphic | null>(null);
   const focusedProgressLayerRef = useRef<GraphicsLayer | null>(null);
   const selectedActivityGraphic = useRef<Graphic | null>(null);
+  const directionOverlayRef = useRef<ReturnType<typeof attachActivityDirectionOverlay> | null>(null);
   const selectedProgressGraphic = useRef<Graphic | null>(null);
   const [isGlobeReady, setIsGlobeReady] = useState(false);
   const [scaleBar, setScaleBar] = useState<{
@@ -1667,6 +1669,8 @@ function GlobeView({
       );
       selectedActivityGraphic.current = null;
     }
+
+    directionOverlayRef.current?.refresh();
 
     if (!selectedActivityId) {
       return;
@@ -1884,6 +1888,7 @@ function GlobeView({
     onGlobeReadyChange(false);
     let isDestroyed = false;
     let importedActivitiesLayer: GraphicsLayer | null = null;
+    let directionOverlay: ReturnType<typeof attachActivityDirectionOverlay> | undefined;
     const projectActivities = new globalThis.Map<string, ProjectActivity>();
 
     const map = new Map({
@@ -2223,6 +2228,11 @@ function GlobeView({
       minScale: 40_000_000,
       elevationInfo: { mode: 'on-the-ground' },
     });
+    const farPointFinishLandmark = new GraphicsLayer({
+      title: 'Far Point Trail finish',
+      minScale: 40_000_000,
+      elevationInfo: { mode: 'on-the-ground' },
+    });
     const farPointLandmarks = new GraphicsLayer({
       title: 'Far Point Trail regional landmarks',
       minScale: 5_000_000,
@@ -2230,12 +2240,22 @@ function GlobeView({
     });
     const startFlagSvg =
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 36"><path d="M16 34V3" stroke="#020611" stroke-width="5" stroke-linecap="round"/><path d="M16 34V3" stroke="#d7e4bc" stroke-width="2" stroke-linecap="round"/><path d="M17 3h13l-4 6 4 6H17Z" fill="#8fbc3b" stroke="#24340d" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+    const finishFlagSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 36"><path d="M16 34V3" stroke="#020611" stroke-width="5" stroke-linecap="round"/><path d="M16 34V3" stroke="#d7e4bc" stroke-width="2" stroke-linecap="round"/><path d="M17 3H31V15H17Z" fill="#fff"/><path d="M17 3h3.5v4H17ZM24 3h3.5v4H24ZM20.5 7H24v4h-3.5ZM27.5 7H31v4h-3.5ZM17 11h3.5v4H17ZM24 11h3.5v4H24Z" fill="#020611"/><path d="M17 3H31V15H17Z" fill="none" stroke="#020611" stroke-width="1"/></svg>';
     const trailLandmarks = [
       {
         name: 'Far Point Trail',
         longitude: -113.90596000000001,
         latitude: 48.999,
-        flag: true,
+        flag: 'start',
+      },
+      {
+        name: 'Far Point Trail finish',
+        label: 'Finish\nMt. Whitney',
+        // USGS GNIS Mount Whitney summit (feature 269051).
+        longitude: -118.292422,
+        latitude: 36.57857,
+        flag: 'finish',
       },
       {
         name: 'Great Divide Trail',
@@ -2305,9 +2325,9 @@ function GlobeView({
       },
     ];
     for (const landmark of trailLandmarks) {
-      const landmarkLayer = landmark.flag
-        ? farPointStartLandmark
-        : farPointLandmarks;
+      const landmarkLayer = landmark.flag === 'finish'
+        ? farPointFinishLandmark
+        : landmark.flag === 'start' ? farPointStartLandmark : farPointLandmarks;
       const geometry = {
         type: 'point' as const,
         longitude: landmark.longitude,
@@ -2320,7 +2340,7 @@ function GlobeView({
           symbol: landmark.flag
             ? {
                 type: 'picture-marker',
-                url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(startFlagSvg)}`,
+                url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(landmark.flag === 'finish' ? finishFlagSvg : startFlagSvg)}`,
                 width: 28,
                 height: 32,
                 yoffset: 16,
@@ -2356,6 +2376,7 @@ function GlobeView({
       );
     }
     map.add(farPointStartLandmark);
+    map.add(farPointFinishLandmark);
     map.add(farPointLandmarks);
     map.add(progressMarkerLayer);
     map.add(progressLabelLayer);
@@ -2463,6 +2484,7 @@ function GlobeView({
       importedActivityGraphics.current.set(projectActivity.id, activityGraphic);
       importedActivitiesLayer.add(activityGraphic);
       projectActivities.set(projectActivity.id, projectActivity);
+      directionOverlay?.refresh();
 
       return activityGraphic;
     }
@@ -2543,6 +2565,11 @@ function GlobeView({
       },
     });
     viewRef.current = view;
+    directionOverlay = attachActivityDirectionOverlay(
+      view, sceneNode.current.parentElement!,
+      () => selectedActivityGraphic.current,
+    );
+    directionOverlayRef.current = directionOverlay;
     setBasemapLabelsVisible(map, true);
     const progressVisibilityHandle = view.watch(
       'extent',
@@ -2870,6 +2897,8 @@ function GlobeView({
       imageryLayerHandles.forEach((handle) => handle.remove());
       clickHandle.remove();
       progressVisibilityHandle.remove();
+      directionOverlay?.remove();
+      directionOverlayRef.current = null;
       testActivityButton.remove();
       testActivityButtonRef.current = null;
       view.destroy();
