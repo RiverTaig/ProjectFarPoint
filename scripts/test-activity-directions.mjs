@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import { activityDirectionArrows as arrows } from '../src/activityDirections.ts';
+
+const p = (x, y = 100) => ({ x, y });
+const forward = arrows([[p(20), p(480)]], 500, 300);
+assert.ok(forward.length >= 4);
+assert.ok(forward.every(a => !a.bidirectional && a.angle === 0));
+const reverse = arrows([[p(480), p(20)]], 500, 300);
+assert.ok(reverse.length > 0);
+assert.ok(reverse.every(a => Math.abs(a.angle) === 180 && !a.bidirectional));
+const both = arrows([[p(20), p(480), p(20)]], 500, 300);
+assert.ok(both.length >= 4);
+assert.ok(both.every(a => a.bidirectional));
+const separate = arrows([[p(20), p(480)], [p(480, 115), p(20, 115)]], 500, 300);
+assert.ok(separate.every(a => !a.bidirectional));
+const closeRoads = arrows([[p(20), p(480)], [p(480, 102), p(20, 102)]], 500, 300, 0.5);
+assert.ok(closeRoads.every(a => !a.bidirectional));
+const mixed = arrows([[p(20), p(480), p(240)]], 500, 300);
+assert.ok(mixed.some(a => !a.bidirectional && a.x < 230));
+assert.ok(mixed.some(a => a.bidirectional && a.x > 260));
+assert.deepEqual(arrows([[p(20), p(20)]], 500, 300), []);
+const huge = arrows([[p(-1e7), p(1e7)]], 500, 300);
+assert.ok(huge.length > 0 && huge.length < 10);
+assert.deepEqual(arrows([[p(20, -10), p(480, -10)]], 500, 300), []);
+assert.deepEqual(arrows([[p(NaN), p(480)]], 500, 300), []);
+const north = arrows([[p(200, 280), p(200, 20)]], 500, 300);
+assert.ok(north.length > 0 && north.every(a => a.angle === -90));
+console.log('PASS: direction, retracing, partial retracing, parallel paths, invalid points, and clipping.');
