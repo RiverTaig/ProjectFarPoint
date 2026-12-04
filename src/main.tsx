@@ -35,6 +35,8 @@ import './styles.css';
 import OfflinePreview from './offline/OfflinePreview';
 import ImportTrailPage from './ImportTrailPage';
 import ActivityEditor from './ActivityEditor';
+import ActivityMediaTools from './ActivityMediaTools';
+import { imageTag, insertMediaTag } from './activityMediaTags';
 import ActivityOverlapNavigator from './ActivityOverlapNavigator';
 import { uniqueActivitiesAtPoint, cycleActivityIndex } from './activityOverlaps';
 import { attachActivityDirectionOverlay } from './activityDirectionOverlay';
@@ -971,16 +973,6 @@ function createActivityImageInput(): ActivityImageInput {
     caption: '',
     file: null,
   };
-}
-
-function createLoremIpsumDescription() {
-  const paragraphs = [
-    'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Curabitur vitae mauris at neque tincidunt dictum. Integer accumsan, sapien quis facilisis pretium, arcu mauris tempor ipsum, vitae viverra justo magna non velit. Sed non sem euismod, vehicula lectus sed, aliquet neque. Donec luctus, nisl at posuere commodo, metus justo ultrices ligula, vitae pulvinar nunc libero at est. Praesent commodo augue sit amet mi varius, sed dictum nibh hendrerit.',
-    'Vestibulum ante ipsum primis in faucibus orci luctus et ultrices posuere cubilia curae; Aliquam erat volutpat. Nulla facilisi. Pellentesque habitant morbi tristique senectus et netus et malesuada fames ac turpis egestas. "Quoted trail notes" and single-quoted observations can live here safely because this text is stored as data, not HTML. Suspendisse potenti. Aenean fermentum, risus vitae posuere suscipit, arcu lacus dignissim augue, id convallis urna magna in arcu.',
-    'Morbi finibus magna id velit tincidunt, a posuere justo luctus. Nam ullamcorper, nisl vel tincidunt consequat, massa erat pharetra justo, at dictum quam velit nec neque. Donec sed augue ac sapien facilisis interdum. Etiam consequat, ipsum at aliquet tincidunt, lectus risus porttitor orci, non malesuada lectus urna id turpis. Vivamus feugiat, eros a ullamcorper gravida, mi arcu blandit magna, vel varius mi mauris sed lacus.',
-  ];
-
-  return paragraphs.join('\n\n').slice(0, 1000);
 }
 
 function formatKilometers(value: number | string | null) {
@@ -3420,11 +3412,12 @@ function AddActivityPage({ session }: AddActivityPageProps) {
     }));
   }
 
-  function handleGenerateLoremIpsum() {
-    setActivityMetadata((currentMetadata) => ({
-      ...currentMetadata,
-      textDescription: createLoremIpsumDescription(),
-    }));
+  function handleInsertImage(name: string) {
+    try {
+      const tag = imageTag(name);
+      setActivityMetadata(current => ({ ...current, textDescription: insertMediaTag(current.textDescription, tag) }));
+      setError('');
+    } catch (failure) { setError((failure as Error).message); }
   }
 
   function handleAddImageInput() {
@@ -3926,14 +3919,13 @@ function AddActivityPage({ session }: AddActivityPageProps) {
                     />
                   </label>
 
-                  <button
-                    className='activity-secondary-button activity-lorem-button'
-                    type='button'
-                    onClick={handleGenerateLoremIpsum}
-                    disabled={isLoadingContent}
-                  >
-                    Generate Lorem Ipsum
-                  </button>
+                  <ActivityMediaTools
+                    imageNames={activityImages.filter(image => image.file).map(image => image.name)}
+                    description={activityMetadata.textDescription}
+                    onChange={textDescription => setActivityMetadata(current => ({ ...current, textDescription }))}
+                    disabled={isLoadingContent || isImportingActivity}
+                    buttonClassName='activity-secondary-button'
+                  />
 
                   {contentMessage && <p role='status'>{contentMessage}</p>}
                   {importKind === 'activity' && selectedActivity && !isLoadingContent && (
@@ -4005,6 +3997,14 @@ function AddActivityPage({ session }: AddActivityPageProps) {
                                 }
                               />
                             </label>
+
+                            <button
+                              className='activity-secondary-button activity-insert-image'
+                              type='button'
+                              disabled={isLoadingContent || isImportingActivity || !image.file || !image.name.trim()}
+                              onClick={() => handleInsertImage(image.name)}
+                              aria-label={`Insert image ${image.name || index + 1}`}
+                            >Insert image</button>
 
                             <button
                               className='activity-image-remove-button'
