@@ -484,13 +484,8 @@ body {
 }
 
 .activity-description-field,
-.activity-lorem-button,
 .activity-image-upload-section {
   grid-column: 1 / -1;
-}
-
-.activity-lorem-button {
-  justify-self: start;
 }
 
 .activity-image-upload-section {

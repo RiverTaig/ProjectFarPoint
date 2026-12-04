@@ -1,0 +1,8 @@
+.activity-media-tools { grid-column:1 / -1; display:grid; gap:10px; min-width:0; }
+.activity-media-tools > button { justify-self:start; }
+.activity-media-help { margin:0; color:#c8c5bd; font-size:.8rem; line-height:1.6; }
+.activity-video-tools { display:flex; align-items:end; flex-wrap:wrap; gap:10px; }
+.activity-video-tools label { flex:1 1 240px; min-width:0; margin:0; display:grid; gap:7px; }
+.activity-video-tools input { width:100%; min-width:0; box-sizing:border-box; }
+.activity-video-tools button { flex:0 1 auto; }
+.activity-insert-image { justify-self:start; max-width:100%; }

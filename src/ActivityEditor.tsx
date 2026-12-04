@@ -2,6 +2,8 @@ import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { supabase } from './supabaseClient';
 import './activityEditor.css';
+import ActivityMediaTools from './ActivityMediaTools';
+import { imageTag, insertMediaTag } from './activityMediaTags';
 
 type EditableActivity = { id: string; name: string; trail_name: string | null; text_description: string | null };
 type EditorImage = { id: string; name: string; caption: string | null; storage_bucket: string; storage_path: string };
@@ -27,8 +29,7 @@ export default function ActivityEditor({ activity, images, onSaved, onImagesChan
   }
 
   function insertImage(name: string) {
-    const shortcode = `{Image name="${name}"}`;
-    setDescription(current => current.includes(shortcode) ? current : `${current.trimEnd()}${current.trim() ? '\n\n' : ''}${shortcode}`);
+    setDescription(current => insertMediaTag(current, imageTag(name)));
   }
 
   async function save(event: FormEvent) {
@@ -88,6 +89,7 @@ export default function ActivityEditor({ activity, images, onSaved, onImagesChan
           <label>Activity title<input autoFocus required maxLength={500} value={title} onChange={event => setTitle(event.target.value)} /></label>
           <label>Description<textarea aria-label='Description' rows={10} value={description} onChange={event => setDescription(event.target.value)} /></label>
           <p className='activity-editor-help'>Separate paragraphs with a blank line. Images appear where their image tags are placed in the description.</p>
+          <ActivityMediaTools imageNames={images.map(image => image.name)} description={description} onChange={setDescription} disabled={busy} buttonClassName='route-story-map-link' />
           <div className='activity-editor-actions'><button className='route-story-map-link' type='submit'>Save activity</button><button className='route-story-map-link' type='button' onClick={() => { setOpen(false); setMessage(''); setError(''); }}>Cancel</button></div>
         </fieldset>
       </form>
