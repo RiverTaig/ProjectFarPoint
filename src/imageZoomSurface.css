@@ -1,0 +1,9 @@
+/* Pinches belong to the image, never Safari's page viewport or the globe. */
+.image-zoom-surface { width:100%; height:100%; min-height:0; min-width:0; overflow:hidden; display:grid; place-items:center; touch-action:none; user-select:none; -webkit-user-select:none; }
+.image-zoom-surface[data-zoomed='true'] { cursor:grab; }
+.image-zoom-surface[data-zoomed='true']:active { cursor:grabbing; }
+.image-zoom-content { width:fit-content; max-width:100%; transform-origin:center; }
+.image-zoom-content img { -webkit-user-drag:none; }
+.image-zoom-controls { position:absolute; top:max(12px,env(safe-area-inset-top)); left:max(12px,env(safe-area-inset-left)); display:flex; gap:4px; z-index:1; }
+.image-zoom-controls button { min-width:44px; min-height:44px; border:1px solid #ffffff38; border-radius:6px; background:#242424; color:#fffef8; font:inherit; font-weight:700; cursor:pointer; }
+.image-zoom-controls button:disabled { opacity:.45; cursor:default; }

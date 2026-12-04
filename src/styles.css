@@ -1395,7 +1395,8 @@ h1 {
   display: grid;
   place-items: center;
   padding: max(76px, calc(env(safe-area-inset-top) + 64px)) max(18px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
-  overflow-y: auto;
+  overflow: hidden;
+  touch-action: none;
   background: rgba(0, 0, 0, 0.9);
 }
 

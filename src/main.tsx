@@ -35,6 +35,7 @@ import './styles.css';
 import OfflinePreview from './offline/OfflinePreview';
 import ImportTrailPage from './ImportTrailPage';
 import ActivityEditor from './ActivityEditor';
+import ImageZoomSurface from './ImageZoomSurface';
 import ActivityMediaTools from './ActivityMediaTools';
 import { imageTag, insertMediaTag } from './activityMediaTags';
 import ActivityOverlapNavigator from './ActivityOverlapNavigator';
@@ -4082,10 +4083,11 @@ function ImageLightbox({ label, onClose, children, className = '' }: {
       onClose={() => { if (!dialogRef.current?.open) onClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
-      <button className='route-story-lightbox-close' type='button' onClick={onClose} aria-label='Close image'>
+      <button className='route-story-lightbox-close' type='button' onClick={onClose}
+        onPointerUp={event => { if (event.pointerType === 'touch') onClose(); }} aria-label='Close image'>
         Close
       </button>
-      {children}
+      <ImageZoomSurface>{children}</ImageZoomSurface>
     </dialog>,
     document.body,
   );
