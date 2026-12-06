@@ -3791,7 +3791,7 @@ function AddActivityPage({ session }: AddActivityPageProps) {
                     <label><span>Apply Extra Credit?</span><select aria-label='Apply Extra Credit?' value={creditChoice} onChange={event => {
                       setCreditChoice(event.target.value);
                       setActivityMetadata(current => ({ ...current, applyExtraCredit: event.target.value === 'yes' }));
-                    }}><option value=''>Choose…</option><option value='yes'>Yes — apply the full activity distance</option><option value='no'>No — import without distance credit</option></select></label>
+                    }}><option value=''>Chooseâ€¦</option><option value='yes'>Yes â€” apply the full activity distance</option><option value='no'>No â€” import without distance credit</option></select></label>
                   </div>}
 
                   <label>
@@ -5181,6 +5181,62 @@ function uniqueSorted(values: Array<string | null | undefined>) {
   ).sort((left, right) => left.localeCompare(right));
 }
 
+function ActivitiesPanel({ onActivitySelect, activityRevision, active }: SearchPanelProps & { active: boolean }) {
+  const [activities, setActivities] = useState<ProjectActivity[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    setLoading(true); setError('');
+    void (async () => {
+      try {
+        if (!supabase) throw new Error('Activities are unavailable.');
+        const query = (columns: string) => supabase!.from('project_activities').select(columns)
+          .in('pfp_type', ['Voyager', 'Far Point Trail']).is('superseded_by_activity_id', null)
+          .order('started_at', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(20).returns<ProjectActivity[]>();
+        let result = await query(projectActivitySelectColumns);
+        if (isMissingProgressStoryColumnError(result.error)) result = await query(projectActivityBaseSelectColumns);
+        if (result.error) throw result.error;
+        if (!cancelled) setActivities((result.data ?? []) as ProjectActivity[]);
+      } catch {
+        if (!cancelled) { setActivities([]); setError('Could not load recent activities.'); }
+      } finally { if (!cancelled) setLoading(false); }
+    })();
+    return () => { cancelled = true; };
+  }, [active, activityRevision, attempt]);
+
+  if (searchOpen) return <div className='activities-search'>
+    <button className='search-clear-button activities-back' type='button' onClick={() => setSearchOpen(false)}>Back to Activities</button>
+    <SearchPanel onActivitySelect={onActivitySelect} activityRevision={activityRevision} />
+  </div>;
+  return <section className='search-panel activities-panel' aria-label='Recent activities'>
+    <div className='search-panel-header'>
+      <div><p className='eyebrow'>Activities</p><h2>Latest Activities</h2></div>
+      <button className='search-clear-button' type='button' onClick={() => setSearchOpen(true)}>Search</button>
+    </div>
+    <p className='activities-intro'>The 20 most recent activities across Voyager and Far Point Trail, newest first.</p>
+    {loading ? <p role='status'>Loading activitiesâ€¦</p> : error ? <div role='alert'>
+      <p className='search-error'>{error}</p><button className='search-clear-button' type='button' onClick={() => setAttempt(value => value + 1)}>Retry</button>
+    </div> : activities.length === 0 ? <p>No activities yet.</p> : <div className='search-results'>
+      {activities.map(activity => <button className={`search-result activities-result ${activity.pfp_type === 'Far Point Trail' ? 'activities-far-point' : 'activities-voyager'}`}
+        type='button' key={activity.id} onClick={() => onActivitySelect(activity)}>
+        <span className='activities-journey'>{activity.pfp_type}</span>
+        <span className='search-result-name'>{getActivityDisplayName(activity)}</span>
+        <span className='search-result-meta'>
+          {activity.started_at && <span>{formatActivityDateTime(activity.started_at)}</span>}
+          {formatKilometers(activity.corrected_distance) && <span>{formatKilometers(activity.corrected_distance)}</span>}
+          {activity.sport_type && <span>{activity.sport_type}</span>}
+          {getActivityLocationLabel(activity) && <span>{getActivityLocationLabel(activity)}</span>}
+        </span>
+      </button>)}
+    </div>}
+  </section>;
+}
+
 function SearchPanel({ onActivitySelect, activityRevision }: SearchPanelProps) {
   const [activities, setActivities] = useState<ProjectActivity[]>([]);
   const [projectPath, setProjectPath] = useState<ProjectPathFilter>('');
@@ -6133,7 +6189,7 @@ function App() {
           type='button'
           onClick={() => handleMobileModeChange('search')}
         >
-          Search
+          Activities
         </button>
       </nav>
       <section
@@ -6188,7 +6244,7 @@ function App() {
               aria-selected={desktopContentTab === 'search'}
               onClick={() => handleDesktopContentTabChange('search')}
             >
-              Search
+              Activities
             </button>
           </div>
           <button
@@ -6397,7 +6453,7 @@ function App() {
         <div
           className={`desktop-search-content${desktopContentTab === 'story' ? ' desktop-search-content-hidden' : ''}`}
         >
-          <SearchPanel onActivitySelect={handleSearchActivitySelect} activityRevision={activityRevision} />
+          <ActivitiesPanel key={desktopContentTab} active={desktopContentTab === 'search'} onActivitySelect={handleSearchActivitySelect} activityRevision={activityRevision} />
         </div>
         <div className='mobile-mode-content mobile-progress-content'>
           <JourneySummary progress={animatedJourneyProgress} creditLedger={creditLedger} onCreditOpen={() => setCreditOpen(true)} />
@@ -6408,7 +6464,7 @@ function App() {
           </div>
         )}
         <div className='mobile-mode-content mobile-search-content'>
-          <SearchPanel onActivitySelect={handleSearchActivitySelect} activityRevision={activityRevision} />
+          <ActivitiesPanel key={mobileMode} active={mobileMode === 'search'} onActivitySelect={handleSearchActivitySelect} activityRevision={activityRevision} />
         </div>
       </section>
       <section

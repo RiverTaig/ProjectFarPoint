@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "supabase:login": "supabase login",
+    "supabase:functions": "supabase functions list --remote=wfxldzfcniatpqqycskx",
+    "supabase:deploy": "node scripts/deploy-edge-function.mjs",
     "test:offline": "node --experimental-strip-types --test scripts/test-trail-extraction.mjs scripts/test-offline-submission.mjs scripts/test-offline-client.mjs scripts/test-offline-content.mjs scripts/test-fpt.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -19,6 +22,7 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^5.0.0",
+    "supabase": "3.5.0",
     "typescript": "^5.8.3",
     "vite": "^7.0.0"
   }

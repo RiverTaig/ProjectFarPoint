@@ -1,0 +1,42 @@
+Supabase CLI workflow for Project Far Point
+
+The project uses a pinned, local CLI dependency (npm ci installs it).
+No credentials belong in this repository or chat.
+
+One-time login, in the VS Code terminal:
+  npm run supabase:login
+Complete the browser login. Enter any verification code in that terminal.
+
+Read-only connection check:
+  npm run supabase:functions
+
+Preview an exact deployment target (no remote calls or changes):
+  npm run supabase:deploy -- strava-import-activity
+
+Back up the currently deployed function without changing it:
+  npm run supabase:deploy -- strava-import-activity --backup
+
+Deploy one named function, after explicitly requesting that deployment:
+  npm run supabase:deploy -- strava-import-activity --deploy
+
+The helper fixes the production project ref, requires an existing named
+function, and aborts if it cannot first download the live source. Backups go
+in .local/supabase-backups/ (ignored by Git) outside the working source files.
+It records live metadata, saves a candidate source snapshot, deploys only
+that named function, then checks ACTIVE status. That status confirms the
+deployment; test application behavior separately.
+
+Recovery:
+Each backup contains the previous live source under supabase/functions and
+deployment.json with its previous settings. Ask Codex to redeploy that backup
+if rollback is needed, preserving the recorded JWT settings. Git history
+also preserves committed source versions. Local backups are not cloud backups;
+keep them if you want recovery copies of dashboard-only edits.
+
+Deploy from supabase/functions directly; the generated supabase/deploy files
+are needed only for the old dashboard copy-and-paste workflow.
+
+Database changes remain separate. In particular, apply the activity-type
+migration described in ACTIVITY_TYPES_SETUP.txt before deploying the new
+activity/route importers. The helper never runs migrations, edits secrets,
+deletes functions, or deploys all functions implicitly.

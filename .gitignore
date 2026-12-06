@@ -8,3 +8,7 @@ dist/
 
 # Local UI verification screenshots
 artifacts/
+
+# Local deployment backups and Supabase CLI caches
+.local/
+supabase/.temp/
