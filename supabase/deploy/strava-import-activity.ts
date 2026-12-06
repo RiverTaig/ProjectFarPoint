@@ -2,6 +2,17 @@
 // Do not paste into SQL Editor. Regenerate with node scripts/prepare-offline-function.mjs.
 // @ts-nocheck -- generated JavaScript in a .ts dashboard entrypoint; source is typechecked separately.
 
+// supabase/functions/_shared/activityTypes.ts
+var activityTypes = ["Walk", "Hike", "Run", "Kayak", "Raft", "Ski", "Snowshoe"];
+function earnsDirectCredit(type) {
+  return ["Walk", "Hike", "Run", "Snowshoe"].includes(type);
+}
+function importActivityType(value) {
+  if (value === void 0) return "Walk";
+  if (!activityTypes.includes(value)) throw new Error("Choose a supported activity type.");
+  return value;
+}
+
 // supabase/functions/_shared/cors.ts
 function corsHeaders(origin) {
   const allowedOrigins = (Deno.env.get("APP_ORIGINS") ?? "").split(",").map((value) => value.trim()).filter(Boolean);
@@ -858,8 +869,12 @@ Deno.serve(async (request) => {
       coordinates
     };
     const startLocation = await reverseGeocodeStartLocation(coordinates[0]);
+    const activityType = importActivityType(metadata.activityType);
+    if (metadata.applyExtraCredit !== void 0 && typeof metadata.applyExtraCredit !== "boolean") throw new Error("Invalid Extra Credit choice.");
     let distanceMadeGood = null;
-    if (pfpType === "Voyager") {
+    if (!earnsDirectCredit(activityType)) {
+      distanceMadeGood = 0;
+    } else if (pfpType === "Voyager") {
       const { data: calculatedDistanceMadeGood, error: distanceMadeGoodError } = await serviceClient.rpc("pfp_distance_made_good_km", {
         new_geometry_geojson: geometry,
         new_started_at: startedAt,
@@ -894,7 +909,8 @@ Deno.serve(async (request) => {
         strava_type: "Activity",
         strava_url: `https://www.strava.com/activities/${activity.id}`,
         name: activity.name,
-        sport_type: activity.sport_type ?? activity.type,
+        sport_type: activityType,
+        extra_credit_requested: !earnsDirectCredit(activityType) && metadata.applyExtraCredit === true,
         started_at: startedAt,
         distance_meters: activity.distance,
         moving_time_seconds: activity.moving_time,
@@ -929,7 +945,7 @@ Deno.serve(async (request) => {
       {
         onConflict: "source,source_activity_id"
       }
-    ).select("id,name,pfp_type,distance_made_good").single();
+    ).select("id,name,pfp_type,sport_type,corrected_distance,distance_made_good,extra_credit_requested").single();
     if (upsertError) {
       throw upsertError;
     }

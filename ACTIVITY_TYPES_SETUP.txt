@@ -1,0 +1,37 @@
+Activity types and Extra Credit advances
+
+Deploy in this order:
+1. Run supabase/migrations/20261206120000_activity_types_and_credit_advances.sql
+   in Supabase SQL Editor. Requires the earlier Extra Credit migrations and
+   the December 5 Far Point distance fix. Run once.
+2. Deploy strava-import-activity and strava-import-route using the complete
+   matching files in supabase/deploy/ (paste each into its Edge Function editor).
+   Regenerate those bundles with node scripts/prepare-offline-function.mjs.
+3. Deploy the frontend through the existing website workflow.
+
+Activity Type defaults to Walk. Walk, Hike, Run and Snowshoe earn direct
+journey credit under the existing overlap rules. Kayak, Raft and Ski receive
+zero direct credit and never generate repeat-distance reserves. They do not
+block subsequent walking credit on the same route.
+
+For Kayak, Raft and Ski, explicitly choose whether to allocate the entire
+activity distance from Extra Credit. Yes creates an activity-linked transfer
+to its selected journey. No imports the map, description and images without
+distance credit. There is no automatic spending without this choice.
+
+The activity and transfer are stored in one database transaction. Reimporting
+updates the existing allocation, including distance or journey changes;
+turning allocation off removes it. Deleting or superseding its activity
+removes the allocation. It is displayed in totals but excluded from manual
+correction controls. Reimport the activity to change its allocation.
+
+Negative balances are permitted for activity allocations and manual transfers.
+Treadmill/repeat earnings repay that balance automatically. Existing manual
+entries and activity credits are not backfilled or changed by the migration.
+
+Checks:
+  node scripts/test-activity-credit-types.mjs
+  node --test scripts/test-strava-progress-credit.mjs
+  node scripts/test-import-media-browser.mjs
+  node scripts/test-extra-credit-browser.mjs
+  npm run build

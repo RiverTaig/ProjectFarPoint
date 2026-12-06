@@ -51,10 +51,19 @@ try{
   await page.getByText('Transfer recorded. Journey progress has been updated.').waitFor();
   assert.equal(await page.locator('.credit-account-stats>div').first().innerText(),'Available\n18.093 km');
   assert.match(await stats.innerText(),/Allocated to Voyager\s+5 km/);
-  await page.getByLabel('Distance',{exact:true}).fill('100');assert.equal(await page.getByRole('button',{name:'Transfer credit',exact:true}).isDisabled(),true);
+  await page.getByLabel('Distance',{exact:true}).fill('100');assert.equal(await page.getByRole('button',{name:'Transfer credit',exact:true}).isDisabled(),false);
+  await page.getByLabel('Non-walking section / Strava reference').fill('Ski advance');
+  await page.getByRole('button',{name:'Transfer credit',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('.credit-account-stats>div').innerText==='Available\n-81.907 km');
+  await page.getByLabel('Entry type').selectOption('treadmill');
+  await page.getByLabel('Unit').selectOption('km');
+  await page.getByLabel('Distance',{exact:true}).fill('10');
+  await page.getByLabel('Notes / Strava reference').fill('Pay back advance');
+  await page.getByRole('button',{name:'Log distance',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('.credit-account-stats>div').innerText==='Available\n-71.907 km');
   await page.getByLabel('Distance',{exact:true}).fill('');
   await page.getByText('Manage recorded entries',{exact:true}).click();
-  assert.equal(await page.locator('.credit-history li').count(),2,'owner can manage manual entries without automatic activity list');
+  assert.equal(await page.locator('.credit-history li').count(),4,'owner can manage manual entries without automatic activity list');
   await page.getByText('Manage recorded entries',{exact:true}).click();
   assert.equal(await page.locator('dialog').evaluate(e=>e.scrollWidth<=e.clientWidth),true,'no horizontal overflow in dialog');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no page overflow');
@@ -74,6 +83,6 @@ try{
   assert.equal(await page.locator('.credit-repeat-example svg').count(),2);
   assert.equal(await page.locator('dialog').evaluate(e=>e.scrollWidth<=e.clientWidth),true,'public explanation and diagram fit narrow screens');
   await page.screenshot({path:`artifacts/extra-credit-explanation-${width}.png`,fullPage:true});
-  await page.close();console.log(`PASS: ${width}px - miles, transfer, insufficient balance, focus, Escape, no overflow or errors`);
+  await page.close();console.log(`PASS: ${width}px - miles, transfer, negative balance and repayment, focus, Escape, no overflow or errors`);
  }
 }finally{await browser.close();server.close();}
