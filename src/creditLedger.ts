@@ -22,7 +22,7 @@ export function creditSummary(entries: CreditEntry[]) {
   return {
     earned: earnedMeters / 1000,
     transferred: transferredMeters / 1000,
-    available: Math.max(0, earnedMeters - transferredMeters) / 1000,
+    available: (earnedMeters - transferredMeters) / 1000,
     destinations: {
       Voyager: destinationMeters.Voyager / 1000,
       'Far Point Trail': destinationMeters['Far Point Trail'] / 1000,

@@ -15,7 +15,7 @@ const component = source.statements.find((node) => ts.isFunctionDeclaration(node
 const { outputFiles } = await build({ stdin: { contents: `import React, {useRef,useLayoutEffect,useState,StrictMode} from 'react'; import ImageZoomSurface from './src/ImageZoomSurface'; import {createPortal} from 'react-dom'; import {createRoot} from 'react-dom/client'; ${component}
 function Test(){ const [open,setOpen]=useState(false); return <main style={{transform:'translateY(0)',height:2000}}><button id="open" onClick={()=>setOpen(true)}>Open photo</button>{open && <ImageLightbox label="Test photo" onClose={()=>setOpen(false)}><figure className="route-story-lightbox-figure"><img alt="Test" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='400'%3E%3Crect width='300' height='400' fill='green'/%3E%3C/svg%3E" /></figure></ImageLightbox>}</main>};createRoot(document.getElementById('root')).render(<StrictMode><Test/></StrictMode>);`, loader: 'tsx', resolveDir: process.cwd() }, bundle: true, write: false, format: 'iife', jsx: 'automatic', loader: {'.css':'empty'}, define: { 'process.env.NODE_ENV': '"development"' } });
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8') + readFileSync(new URL('../src/imageZoomSurface.css', import.meta.url), 'utf8');
-const server = createServer((req,res) => { res.setHeader('Content-Type',req.url==='/app.js'?'text/javascript':'text/html'); res.end(req.url==='/app.js'?outputFiles[0].text:`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><div style="position:fixed;top:0;left:0;right:0;height:150px;background:black;z-index:9999;pointer-events:none">Mobile navigation</div><div id="root"></div><script src="/app.js"></script>`); });
+const server = createServer((req,res) => { res.setHeader('Content-Type',req.url==='/app.js'?'text/javascript':'text/html'); res.end(req.url==='/app.js'?outputFiles[0].text:`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><div style="position:fixed;top:0;left:0;right:0;height:150px;background:black;z-index:9999;pointer-events:none">Mobile navigation</div><button id="login" style="position:fixed;top:12px;right:12px;width:76px;height:44px;z-index:10000" onclick="window.loginOpened=(window.loginOpened||0)+1">Sign in</button><div id="root"></div><script src="/app.js"></script>`); });
 await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
 let browser;
 try {
@@ -53,6 +53,9 @@ try {
   assert.notEqual(await page.locator('.image-zoom-content').getAttribute('style'),beforePan,'Zoomed image should pan');
   assert.equal(await close.evaluate(el=>{const r=el.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.className}), 'route-story-lightbox-close', 'Close stays above zoomed content');
   await close.tap();await page.locator('dialog').waitFor({state:'detached'});assert.equal(await page.locator('dialog').count(),0);
+  // Let any delayed compatibility click fire after the modal is removed.
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(()=>window.loginOpened||0),0,'Closing must not click Sign in underneath');
   assert.equal(await open.evaluate(el=>document.activeElement===el),true,'Opening button should regain focus');
   await open.click();await close.waitFor();
   assert.equal(await page.getByRole('button',{name:'Reset image zoom'}).textContent(),'100%','Reopening resets image zoom');
@@ -65,5 +68,9 @@ try {
   const landscape=await close.boundingBox();
   assert.ok(landscape.y>=0 && landscape.y+landscape.height<=390);
   await close.tap();await page.locator('dialog').waitFor({state:'detached'});assert.equal(await page.locator('dialog').count(),0);
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(()=>window.loginOpened||0),0,'Landscape close must not click Sign in');
+  await page.getByRole('button',{name:'Sign in',exact:true}).tap();
+  assert.equal(await page.evaluate(()=>window.loginOpened),1,'A separate intentional Sign in tap must still work');
   console.log('PASS: real pinch keeps page at 1x; image zoom, bounded pan, 4x cap and reset work; Close remains usable while zoomed; backdrop, Escape, focus, scroll unlock, StrictMode reopening and landscape work.');
 } finally { await browser?.close(); await new Promise(resolve=>server.close(resolve)); }

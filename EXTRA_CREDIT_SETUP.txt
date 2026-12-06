@@ -64,3 +64,8 @@ Verification
   Chrome. Tests real components with a fake ledger transport, at 1440, 390,
   and 320 pixels, without writing to Supabase. Screenshots go to artifacts/.
 - npm run build
+
+Activity types and credit advances (December 6)
+See ACTIVITY_TYPES_SETUP.txt for the newer migration and import function deployments.
+It adds Snowshoe eligibility, activity-linked allocations and negative balances.
+After that migration, the earlier insufficient-balance restrictions no longer apply.

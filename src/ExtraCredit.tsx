@@ -69,7 +69,6 @@ export function ExtraCreditManager({ ledger, owner, onClose }: { ledger: CreditL
     event.preventDefault();
     if (!supabase || busy || !ready) return;
     if (!(kilometers > 0) || kilometers > 1000000) { setMessage('Enter a distance between 0.001 and 1,000,000 km.'); return; }
-    if (kind === 'transfer' && kilometers > summary.available) { setMessage('This transfer exceeds your available balance.'); return; }
     setBusy(true); setMessage('');
     const { error } = await supabase.rpc('pfp_record_extra_credit', {
       p_kind: kind, p_kilometers: kilometers, p_occurred_on: date,
@@ -102,7 +101,7 @@ export function ExtraCreditManager({ ledger, owner, onClose }: { ledger: CreditL
         <div><span>Allocated to Far Point Trail</span><strong>{ready ? kmLabel(summary.destinations['Far Point Trail']) : '—'}</strong></div>
       </div>
       <details className='credit-explanation' open={!owner}><summary>How Extra Credit works</summary>
-      <p>Extra Credit is walking, hiking, or running distance held in reserve for the journey. It comes from treadmill sessions and repeated route segments that do not qualify for additional journey progress.</p>
+      <p>Extra Credit is walking, hiking, running, or snowshoeing distance held in reserve for the journey. It comes from treadmill sessions and repeated route segments that do not qualify for additional journey progress.</p>
       <p>A repeated segment is a stretch of trail or road covered on an earlier activity. On Voyager, that stretch can earn journey credit again in a different season. On the Far Point Trail, it earns journey credit only once. When a repeat does not qualify, its distance becomes Extra Credit instead.</p>
       <figure className='credit-repeat-example'>
         <figcaption>A repeated segment, illustrated</figcaption>
@@ -127,7 +126,7 @@ export function ExtraCreditManager({ ledger, owner, onClose }: { ledger: CreditL
         <div className='credit-example-key'><span><i className='credit-repeat-swatch' />2 km repeated → Extra Credit</span><span><i className='credit-new-swatch' />3 km new → journey progress</span></div>
         <p>Here, A to B has already earned credit under the journey’s rules. The later walk adds 3 km to journey progress and saves the repeated 2 km as Extra Credit. </p>
       </figure>
-      <p>The reserve supports sections of Voyager or the Far Point Trail where the activity was something other than walking (typically kayaking or rafting). Each kilometer allocated to a journey uses one kilometer of Extra Credit, so that progress is backed by an equal distance traveled on foot. The available balance is the reserve that has not yet been allocated.</p>
+      <p>The reserve supports sections of Voyager or the Far Point Trail where the activity was kayaking, rafting, or skiing. Each kilometer allocated to a journey uses one kilometer of Extra Credit. Allocations may exceed the current reserve; future earnings repay the deficit. The balance is earned distance minus allocations. A negative balance is an advance that future treadmill miles or other earned credit will repay.</p>
       <p className='credit-map-note'><span className='credit-map-swatch' />The equatorial progress trail starts on the equator at 0 degrees longitude and grows eastward with earned distance. Muted amber marks credit already transferred; bright amber marks what’s available. One lap is 40,075 km.</p>
       </details>
       {!ready && <div className='credit-status'><p>{status}</p><button className='credit-button' onClick={() => void refresh()}>Retry</button></div>}
@@ -141,12 +140,12 @@ export function ExtraCreditManager({ ledger, owner, onClose }: { ledger: CreditL
           {kind === 'transfer' && <label>Apply to<select value={destination} onChange={e => setDestination(e.target.value)}><option>Voyager</option><option>Far Point Trail</option></select></label>}
           <label className='credit-full'>{kind === 'transfer' ? 'Non-walking section / Strava reference' : 'Notes / Strava reference'}<input required maxLength={500} value={description} placeholder={kind === 'transfer' ? 'e.g. Kayak crossing, Lake …' : 'e.g. Evening treadmill walk'} onChange={e => setDescription(e.target.value)} /></label>
         </fieldset>
-        <p className='credit-form-help'>{kind === 'transfer' ? 'This subtracts from Extra Credit and adds the same distance to the selected journey. Record only sections that have not already received direct credit.' : kind === 'repeat' ? 'Imported repeat distance is included automatically. Do not log it again.' : kind === 'opening' ? 'Only enter reserves not represented by imported activities, existing entries, or prior journey credit.' : 'Miles are converted to kilometers automatically. Keep the activity documented in Strava.'}</p>
-        <div className='credit-form-footer'><span>{kilometers > 0 && Number.isFinite(kilometers) ? `${kmLabel(kilometers)}${kind === 'transfer' ? ' from your reserve' : ' to your reserve'}` : '1 mile = 1.609344 km'}</span><button className='credit-button' disabled={busy || (kind === 'transfer' && kilometers > summary.available)} type='submit'>{busy ? 'Saving…' : kind === 'transfer' ? 'Transfer credit' : 'Log distance'}</button></div>
+        <p className='credit-form-help'>{kind === 'transfer' ? 'This subtracts from Extra Credit and adds the same distance to the selected journey. A negative balance is allowed. Record only sections that have not already received direct credit.' : kind === 'repeat' ? 'Imported repeat distance is included automatically. Do not log it again.' : kind === 'opening' ? 'Only enter reserves not represented by imported activities, existing entries, or prior journey credit.' : 'Miles are converted to kilometers automatically. Keep the activity documented in Strava.'}</p>
+        <div className='credit-form-footer'><span>{kilometers > 0 && Number.isFinite(kilometers) ? `${kmLabel(kilometers)}${kind === 'transfer' ? ' from your reserve' : ' to your reserve'}` : '1 mile = 1.609344 km'}</span><button className='credit-button' disabled={busy} type='submit'>{busy ? 'Saving…' : kind === 'transfer' ? 'Transfer credit' : 'Log distance'}</button></div>
       </form>}
       <p role='status' className='credit-feedback'>{message}</p>
       {owner && ready && <details className='credit-owner-entries'><summary>Manage recorded entries</summary>
-      <p className='credit-form-help'>Your manual entries only. Automatic repeat credit follows its source activity.</p>
+      <p className='credit-form-help'>Your manual entries only. Automatic repeat credit and activity transfers follow their source activity.</p>
       <ol className='credit-history'>{entries.filter(entry => !entry.automatic).slice(0,showCount).map(entry => <li key={entry.id}>
         <div><span className='credit-history-kind'>{entry.kind === 'transfer' ? `To ${entry.destination}` : labels[entry.kind]}</span><span className={entry.kind === 'transfer' ? 'credit-negative' : 'credit-positive'}>{entry.kind === 'transfer' ? '−' : '+'}{kmLabel(Number(entry.kilometers))}</span></div>
         <p>{entry.description}</p><div className='credit-history-meta'><time dateTime={entry.occurred_on}>{new Date(`${entry.occurred_on}T12:00:00`).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'})}</time>

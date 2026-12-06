@@ -35,6 +35,7 @@ import './styles.css';
 import OfflinePreview from './offline/OfflinePreview';
 import ImportTrailPage from './ImportTrailPage';
 import ActivityEditor from './ActivityEditor';
+import { activityTypes, earnsDirectCredit, type ActivityType } from './activityTypes';
 import ImageZoomSurface from './ImageZoomSurface';
 import ActivityMediaTools from './ActivityMediaTools';
 import { imageTag, insertMediaTag } from './activityMediaTags';
@@ -146,6 +147,8 @@ type ActivityMetadata = {
   trailName: string;
   pfpType: 'Voyager' | 'Far Point Trail';
   textDescription: string;
+  activityType: ActivityType;
+  applyExtraCredit: boolean;
 };
 
 type ActivityImageInput = {
@@ -909,6 +912,8 @@ function createActivityMetadata(item?: StravaImportItem): ActivityMetadata {
     trailName: '',
     pfpType: 'Voyager',
     textDescription: '',
+    activityType: 'Walk',
+    applyExtraCredit: false,
   };
 }
 
@@ -1578,7 +1583,6 @@ async function playOpeningGlobeAnimation(view: SceneView, isCancelled: () => boo
 }
 
 type GlobeViewProps = {
-  session: Session | null;
   selectedActivityId: string | null;
   focusActivityId: string | null;
   focusActivityKey: number;
@@ -1586,13 +1590,11 @@ type GlobeViewProps = {
   focusProgressActivityKey: number;
   journeyProgress: JourneyProgressSummary;
   extraCredit: { earned: number; transferred: number };
-  onActivitySelect: (activity: SelectedProjectActivity) => void;
   onMapActivitiesSelect: (activities: SelectedProjectActivity[], mode: ActivityPanelMode) => void;
   onGlobeReadyChange: (isReady: boolean) => void;
 };
 
 function GlobeView({
-  session,
   selectedActivityId,
   focusActivityId,
   focusActivityKey,
@@ -1600,16 +1602,12 @@ function GlobeView({
   focusProgressActivityKey,
   journeyProgress,
   extraCredit,
-  onActivitySelect,
   onGlobeReadyChange,
   onMapActivitiesSelect,
 }: GlobeViewProps) {
   const sceneNode = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<SceneView | null>(null);
   const openingAnimationCancelled = useRef(false);
-  const testActivityButtonRef = useRef<HTMLButtonElement | null>(null);
-  const ownerAccessRef = useRef(false);
-  const isOwner = isProjectOwner(session);
   const importedActivityGraphics = useRef(
     new globalThis.Map<string, Graphic>(),
   );
@@ -1631,27 +1629,7 @@ function GlobeView({
     label: string;
     widthPixels: number;
   } | null>(null);
-  const [isGeneratingTestActivity, setIsGeneratingTestActivity] =
-    useState(false);
-  const [testGeneratorStatus, setTestGeneratorStatus] = useState('');
-  const [testGeneratorError, setTestGeneratorError] = useState('');
   const loadingLogoUrl = `${import.meta.env.BASE_URL}ProjectFarPointLoader.png`;
-
-  // Session recovery on tab focus creates fresh session objects. Update only
-  // account controls so the SceneView, camera and loaded layers stay intact.
-  useEffect(() => {
-    ownerAccessRef.current = isOwner;
-    const view = viewRef.current;
-    const button = testActivityButtonRef.current;
-    if (view && button) {
-      if (isOwner) view.ui.add(button, 'top-right');
-      else view.ui.remove(button);
-    }
-    if (!isOwner) {
-      setTestGeneratorStatus('');
-      setTestGeneratorError('');
-    }
-  }, [isOwner]);
 
   useEffect(() => {
     const previousGraphic = selectedActivityGraphic.current;
@@ -2778,92 +2756,6 @@ function GlobeView({
       selectedActivityGraphic.current = graphic;
       onMapActivitiesSelect(routeHits, 'story');
     });
-    const testActivityButton = document.createElement('button');
-    testActivityButtonRef.current = testActivityButton;
-
-    testActivityButton.className = 'map-test-activity-button';
-    testActivityButton.type = 'button';
-    testActivityButton.textContent = 'Generate Test Activity';
-    testActivityButton.addEventListener('click', async () => {
-      if (!supabase || !ownerAccessRef.current) {
-        return;
-      }
-
-      testActivityButton.disabled = true;
-      testActivityButton.textContent = 'Generating...';
-      setTestGeneratorStatus('');
-      setTestGeneratorError('');
-      setIsGeneratingTestActivity(true);
-
-      try {
-        const center = view.center;
-        const longitude = center?.longitude;
-        const latitude = center?.latitude;
-
-        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-          throw new Error('Could not read the current map center.');
-        }
-
-        const { data, error } = await supabase.functions.invoke(
-          'generate-test-activity',
-          {
-            body: {
-              latitude,
-              longitude,
-            },
-          },
-        );
-
-        if (error) {
-          throw new Error(
-            await getFunctionErrorMessage(
-              error,
-              'Could not generate a test activity.',
-            ),
-          );
-        }
-
-        const projectActivity = data.activity as ProjectActivity | undefined;
-
-        if (!projectActivity) {
-          throw new Error('The generated activity was not returned.');
-        }
-
-        const graphic = addProjectActivityGraphic(projectActivity);
-        rebuildProgressGraphics();
-        updateProgressLayerVisibility();
-
-        if (graphic) {
-          if (selectedActivityGraphic.current) {
-            selectedActivityGraphic.current.symbol = createActivityLineSymbol(
-              selectedActivityGraphic.current.attributes
-                .activity as ProjectActivity,
-            );
-          }
-
-          graphic.symbol = createActivityLineSymbol(projectActivity, true);
-          selectedActivityGraphic.current = graphic;
-        }
-
-        onActivitySelect(projectActivity);
-        setTestGeneratorStatus(`Generated ${projectActivity.name}.`);
-      } catch (error) {
-        setTestGeneratorError(
-          error instanceof Error
-            ? error.message
-            : 'Could not generate a test activity.',
-        );
-      } finally {
-        testActivityButton.disabled = false;
-        testActivityButton.textContent = 'Generate Test Activity';
-        setIsGeneratingTestActivity(false);
-      }
-    });
-
-    if (ownerAccessRef.current) {
-      view.ui.add(testActivityButton, 'top-right');
-    }
-
     return () => {
       isDestroyed = true;
       importedActivityGraphics.current.clear();
@@ -2892,12 +2784,10 @@ function GlobeView({
       progressVisibilityHandle.remove();
       directionOverlay?.remove();
       directionOverlayRef.current = null;
-      testActivityButton.remove();
-      testActivityButtonRef.current = null;
       view.destroy();
       farPointTrailUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [onActivitySelect, onGlobeReadyChange, onMapActivitiesSelect]);
+  }, [onGlobeReadyChange, onMapActivitiesSelect]);
 
   return (
     <div
@@ -2934,15 +2824,7 @@ function GlobeView({
           </p>
         </div>
       )}
-      {isProjectOwner(session) && (
-        <div className='map-test-activity-status' aria-live='polite'>
-          {isGeneratingTestActivity && <p>Generating test activity...</p>}
-          {testGeneratorStatus && <p>{testGeneratorStatus}</p>}
-          {testGeneratorError && (
-            <p className='map-test-activity-error'>{testGeneratorError}</p>
-          )}
-        </div>
-      )}
+
     </div>
   );
 }
@@ -3332,6 +3214,8 @@ function AddActivityPage({ session }: AddActivityPageProps) {
   const [activityImages, setActivityImages] = useState<ActivityImageInput[]>(
     [],
   );
+  const importLedger = useCreditLedger();
+  const [creditChoice, setCreditChoice] = useState('');
   const [contentAttempt, setContentAttempt] = useState(0);
   const [isLoadingContent, setIsLoadingContent] = useState(false);
   const [contentMessage, setContentMessage] = useState('');
@@ -3356,6 +3240,7 @@ function AddActivityPage({ session }: AddActivityPageProps) {
 
   useEffect(() => {
     setActivityMetadata(createActivityMetadata(selectedImportItem));
+    setCreditChoice('');
     setActivityImages([]);
     setContentMessage('');
     if (importKind !== 'activity' || !selectedActivity || !supabase) {
@@ -3406,10 +3291,12 @@ function AddActivityPage({ session }: AddActivityPageProps) {
     >,
   ) {
     const { name, value } = event.target;
+    if (name === 'activityType') setCreditChoice('');
 
     setActivityMetadata((currentMetadata) => ({
       ...currentMetadata,
       [name]: value,
+      ...(name === 'activityType' ? { applyExtraCredit: false } : {}),
     }));
   }
 
@@ -3629,6 +3516,7 @@ function AddActivityPage({ session }: AddActivityPageProps) {
         throw new Error('Supabase is not configured.');
       }
 
+      if (!earnsDirectCredit(activityMetadata.activityType) && !creditChoice) throw new Error('Choose whether to apply Extra Credit to this activity.');
       validateActivityImages();
 
       const { data, error: functionError } = await supabase.functions.invoke(
@@ -3660,11 +3548,14 @@ function AddActivityPage({ session }: AddActivityPageProps) {
         throw new Error('The imported activity id was not returned.');
       }
 
+      await importLedger.refresh();
       const uploadedImageCount = await uploadActivityImages(importedActivityId);
 
       const distanceMadeGood = formatKilometers(
         data.activity?.distance_made_good ?? null,
       );
+      const allocationMessage = data.activity?.extra_credit_requested
+        ? ` Applied ${formatKilometers(data.activity.corrected_distance)} from Extra Credit to ${data.activity.pfp_type}.` : '';
       const imageMessage =
         uploadedImageCount > 0
           ? ` Uploaded ${uploadedImageCount} image${uploadedImageCount === 1 ? '' : 's'}.`
@@ -3674,7 +3565,7 @@ function AddActivityPage({ session }: AddActivityPageProps) {
           ? `Imported ${data.activity?.name ?? importKindLabel} with ${distanceMadeGood} made good.${imageMessage}`
           : `Imported ${data.activity?.name ?? importKindLabel}.${imageMessage}`;
 
-      setStatus(importMessage);
+      setStatus(importMessage + allocationMessage);
     } catch (importError) {
       setError(
         importError instanceof Error
@@ -3889,6 +3780,21 @@ function AddActivityPage({ session }: AddActivityPageProps) {
                   </label>
 
                   <label>
+                    <span>Activity Type</span>
+                    <select name='activityType' value={activityMetadata.activityType} onChange={handleMetadataChange}>
+                      {activityTypes.map(type => <option key={type}>{type}</option>)}
+                    </select>
+                  </label>
+                  {!earnsDirectCredit(activityMetadata.activityType) && <div className='activity-description-field'>
+                    <p>{activityMetadata.activityType} receives zero direct distance credit. Apply its full distance to {activityMetadata.pfpType} using Extra Credit?</p>
+                    <p>{importLedger.ready ? `Extra Credit balance: ${importLedger.summary.available.toLocaleString(undefined, { maximumFractionDigits: 3 })} km.` : importLedger.status} A negative balance is allowed; future treadmill miles will pay it back.</p>
+                    <label><span>Apply Extra Credit?</span><select aria-label='Apply Extra Credit?' value={creditChoice} onChange={event => {
+                      setCreditChoice(event.target.value);
+                      setActivityMetadata(current => ({ ...current, applyExtraCredit: event.target.value === 'yes' }));
+                    }}><option value=''>Choose…</option><option value='yes'>Yes — apply the full activity distance</option><option value='no'>No — import without distance credit</option></select></label>
+                  </div>}
+
+                  <label>
                     <span>Trail name</span>
                     <input
                       name='trailName'
@@ -4084,7 +3990,13 @@ function ImageLightbox({ label, onClose, children, className = '' }: {
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
       <button className='route-story-lightbox-close' type='button' onClick={onClose}
-        onPointerUp={event => { if (event.pointerType === 'touch') onClose(); }} aria-label='Close image'>
+        onTouchEnd={event => {
+          // Cancel Safari's follow-up click before removing the modal, so it
+          // cannot land on the account button revealed underneath Close.
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }} aria-label='Close image'>
         Close
       </button>
       <ImageZoomSurface>{children}</ImageZoomSurface>
@@ -6398,9 +6310,9 @@ function App() {
                 <ol>
                   <li>
                     <strong>Permitted Activities:</strong>{' '}
-                    Only outdoor walking, hiking, jogging, and running qualify
+                    Only outdoor walking, hiking, running, and snowshoeing qualify
                     for direct distance credit on Voyager and the Far Point
-                    Trail.  Other non-motorized outdoor activities, such as kayaking or rafting, do not qualify 
+                    Trail. Kayaking, rafting, and skiing do not qualify
                     for <i>direct distance credit</i> but may be shown on the map when backed by "extra credit" as described below.
                     
                   </li>
@@ -6433,7 +6345,7 @@ function App() {
                     Indoor running or walking on a treadmill also qualifies as extra credit. These
                     credits may be applied to either Voyager or the Far Point
                     Trail to account for sections where walking was not the mode of travel,
-                    such as kayaking or river rafting routes. In this way, all credited
+                    such as kayaking, river rafting, or skiing routes. Allocations may temporarily exceed the reserve, with future treadmill miles repaying the deficit. In this way, all credited
                     distance is ultimately supported by an equivalent
                     distance walked, hiked, jogged, or run.
                   </li>
@@ -6534,7 +6446,6 @@ function App() {
             )}
           </button>
           <GlobeView
-            session={session}
             selectedActivityId={selectedActivity?.id ?? null}
             focusActivityId={mapFocusActivityId}
             focusActivityKey={mapFocusActivityKey}
@@ -6542,7 +6453,6 @@ function App() {
             focusProgressActivityKey={mapProgressFocusActivityKey}
             journeyProgress={journeyProgress}
             extraCredit={creditLedger.summary}
-            onActivitySelect={handleActivitySelect}
             onMapActivitiesSelect={handleMapActivitiesSelect}
             onGlobeReadyChange={handleGlobeReadyChange}
           />

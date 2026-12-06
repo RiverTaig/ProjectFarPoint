@@ -15,6 +15,8 @@ const { outputFiles } = await build({ stdin: { contents: `
 import React,{useState,useEffect} from 'react';import{createRoot}from'react-dom/client';
 import ActivityMediaTools from './src/ActivityMediaTools';
 import {imageTag,insertMediaTag} from './src/activityMediaTags';
+import {activityTypes,earnsDirectCredit} from './src/activityTypes';
+const useCreditLedger=()=>({ready:true,status:'',summary:{available:1},refresh:async()=>{}});
 const isProjectOwner=()=>true,AuthPanel=()=>null;
 const imageNamePattern=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const supabase={functions:{async invoke(name,{body}){
@@ -44,6 +46,8 @@ try {
   await page.getByRole('button',{name:'Load Strava activities',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Loaded description and 2 Strava photos.'}).waitFor();
   assert.equal(await page.getByRole('button',{name:/Lorem Ipsum/i}).count(),0);
+  assert.equal(await page.locator('select[name=activityType]').inputValue(),'Walk');
+  assert.equal(await page.locator('select[name=activityType] option').count(),7);
   const draft=page.locator('textarea[name="textDescription"]');
   await draft.fill('Keep my story.\n\n{ImageCarousel images="please,add,images,here!"}');
   await page.getByRole('button',{name:'Add all images as carousel'}).click();
@@ -65,6 +69,20 @@ try {
   await page.getByText('Imported River walk. Uploaded 2 images.',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>imported.metadata.textDescription),final);
   assert.deepEqual(await page.evaluate(()=>savedImages.map(x=>[x.name,x.sort_order])),[['strava_1',0],['strava_2',1]]);
+  await page.locator('select[name=activityType]').selectOption('Kayak');
+  await page.getByRole('button',{name:'Import selected activity',exact:true}).click();
+  await page.getByText('Choose whether to apply Extra Credit to this activity.',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>imported.metadata.activityType),'Walk','No import until Extra Credit choice is made');
+  await page.getByLabel('Apply Extra Credit?',{exact:true}).selectOption('yes');
+  await page.getByRole('button',{name:'Import selected activity',exact:true}).click();
+  await page.waitForFunction(()=>window.imported.metadata.activityType==='Kayak');
+  assert.equal(await page.evaluate(()=>imported.metadata.applyExtraCredit),true);
+  await page.locator('select[name=activityType]').selectOption('Ski');
+  assert.equal(await page.getByLabel('Apply Extra Credit?',{exact:true}).inputValue(),'','Changing type resets consent');
+  await page.getByLabel('Apply Extra Credit?',{exact:true}).selectOption('no');
+  await page.getByRole('button',{name:'Import selected activity',exact:true}).click();
+  await page.waitForFunction(()=>window.imported.metadata.activityType==='Ski');
+  assert.equal(await page.evaluate(()=>imported.metadata.applyExtraCredit),false);
   assert.deepEqual(errors,[]);
   await page.close();
  }

@@ -17,7 +17,7 @@ assert.equal(cycleActivityIndex(0, 1, 0), -1);
 // Exercise the actual SceneView click handler with synthetic hit results.
 const source = readFileSync('src/main.tsx', 'utf8');
 const start = source.indexOf('    let clickSequence = 0;');
-const end = source.indexOf('    const testActivityButton =', start);
+const end = source.indexOf('    return () => {', start);
 const { code } = await transform(source.slice(start, end), {loader:'ts'});
 let click;
 let results = [];

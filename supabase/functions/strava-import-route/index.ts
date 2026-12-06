@@ -1,4 +1,6 @@
+import { importActivityType, earnsDirectCredit } from '../_shared/activityTypes.ts';
 import { corsHeaders } from '../_shared/cors.ts';
+import { importErrorMessage } from '../_shared/importError.ts';
 import {
   getAuthorizedUser,
   getFreshStravaConnection,
@@ -11,6 +13,8 @@ type ActivityMetadata = {
   trailName?: string;
   pfpType?: string;
   textDescription?: string;
+  activityType?: string;
+  applyExtraCredit?: boolean;
 };
 
 type Stream = {
@@ -179,9 +183,13 @@ Deno.serve(async (request) => {
       cleanTimestamp(route.created_at) ??
       new Date().toISOString();
     const startLocation = await reverseGeocodeStartLocation(coordinates[0]);
+    const activityType = importActivityType(metadata.activityType);
+    if (metadata.applyExtraCredit !== undefined && typeof metadata.applyExtraCredit !== 'boolean') throw new Error('Invalid Extra Credit choice.');
     let distanceMadeGood: number | null = null;
 
-    if (pfpType === 'Voyager') {
+    if (!earnsDirectCredit(activityType)) {
+      distanceMadeGood = 0;
+    } else if (pfpType === 'Voyager') {
       const { data: calculatedDistanceMadeGood, error: distanceMadeGoodError } =
         await serviceClient.rpc('pfp_distance_made_good_km', {
           new_geometry_geojson: geometry,
@@ -225,7 +233,8 @@ Deno.serve(async (request) => {
           strava_type: 'Route',
           strava_url: `https://www.strava.com/routes/${routeIdString}`,
           name: route.name,
-          sport_type: 'Strava Route',
+          sport_type: activityType,
+          extra_credit_requested: !earnsDirectCredit(activityType) && metadata.applyExtraCredit === true,
           started_at: startedAt,
           distance_meters: route.distance,
           moving_time_seconds: route.estimated_moving_time,
@@ -261,7 +270,7 @@ Deno.serve(async (request) => {
           onConflict: 'source,source_activity_id',
         },
       )
-      .select('id,name,pfp_type,distance_made_good')
+      .select('id,name,pfp_type,sport_type,corrected_distance,distance_made_good,extra_credit_requested')
       .single();
 
     if (upsertError) {
@@ -271,7 +280,7 @@ Deno.serve(async (request) => {
     return Response.json({ activity: importedActivity }, { headers });
   } catch (error) {
     return Response.json(
-      { error: error instanceof Error ? error.message : 'Unexpected error.' },
+      { error: importErrorMessage(error) },
       { status: 500, headers },
     );
   }
