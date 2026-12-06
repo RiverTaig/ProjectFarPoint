@@ -1,4 +1,5 @@
 import { corsHeaders } from '../_shared/cors.ts';
+import { importErrorMessage } from '../_shared/importError.ts';
 import {
   getAuthorizedUser,
   getFreshStravaConnection,
@@ -271,7 +272,7 @@ Deno.serve(async (request) => {
     return Response.json({ activity: importedActivity }, { headers });
   } catch (error) {
     return Response.json(
-      { error: error instanceof Error ? error.message : 'Unexpected error.' },
+      { error: importErrorMessage(error) },
       { status: 500, headers },
     );
   }

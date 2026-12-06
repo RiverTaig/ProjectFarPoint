@@ -4084,7 +4084,13 @@ function ImageLightbox({ label, onClose, children, className = '' }: {
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
       <button className='route-story-lightbox-close' type='button' onClick={onClose}
-        onPointerUp={event => { if (event.pointerType === 'touch') onClose(); }} aria-label='Close image'>
+        onTouchEnd={event => {
+          // Cancel Safari's follow-up click before removing the modal, so it
+          // cannot land on the account button revealed underneath Close.
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }} aria-label='Close image'>
         Close
       </button>
       <ImageZoomSurface>{children}</ImageZoomSurface>

@@ -14,6 +14,19 @@ function corsHeaders(origin) {
   };
 }
 
+// supabase/functions/_shared/importError.ts
+function importErrorMessage(error) {
+  if (error instanceof Error && error.message.trim()) return error.message;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = error.message;
+    const code = "code" in error ? error.code : null;
+    if (typeof message === "string" && message.trim()) {
+      return `${message.trim()}${typeof code === "string" && code.trim() ? ` (${code.trim()})` : ""}`;
+    }
+  }
+  return "Unexpected import error. Check the Supabase Edge Function logs for details.";
+}
+
 // supabase/functions/_shared/strava.ts
 import { createClient } from "npm:@supabase/supabase-js@2";
 async function getFreshStravaConnection(userId) {
@@ -906,7 +919,7 @@ Deno.serve(async (request) => {
     return Response.json({ activity: importedActivity }, { headers });
   } catch (error) {
     return Response.json(
-      { error: error instanceof Error ? error.message : "Unexpected error." },
+      { error: importErrorMessage(error) },
       { status: 500, headers }
     );
   }
