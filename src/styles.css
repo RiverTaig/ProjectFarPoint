@@ -810,6 +810,13 @@ body {
   gap: 8px;
 }
 
+.activities-intro { margin:0; color:rgba(241,234,219,.72); font-size:.88rem; line-height:1.5; }
+.search-result.activities-result { border-left:3px solid #33c6ff; }
+.search-result.activities-far-point { border-left-color:#a6e031; }
+.activities-journey { justify-self:start; padding:3px 8px; border-radius:4px; background:#33c6ff18; color:#8cddff; font-size:.72rem; font-weight:850; letter-spacing:.04em; }
+.activities-far-point .activities-journey { color:#b6e664; background:#a6e03118; }
+.activities-back { margin-bottom:16px; }
+
 .search-result {
   display: grid;
   gap: 7px;
