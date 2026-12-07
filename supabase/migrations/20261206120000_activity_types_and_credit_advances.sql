@@ -2,6 +2,23 @@
 -- Then deploy BOTH Strava import functions before using the new import UI.
 begin;
 
+-- Install the season helper required by the Voyager function below.
+create or replace function public.pfp_activity_season(
+  activity_started_at timestamptz,
+  activity_geometry_geojson jsonb
+)
+returns text language sql immutable set search_path = public, extensions as $$
+  with northern as (
+    select public.pfp_activity_season(activity_started_at) as season,
+      (activity_geometry_geojson #>> '{coordinates,0,1}')::double precision as latitude
+  )
+  select case when latitude < 0 then
+    case season when 'winter' then 'summer' when 'spring' then 'fall'
+      when 'summer' then 'winter' when 'fall' then 'spring' else null end
+    else season end
+  from northern;
+$$;
+
 create or replace function public.pfp_direct_credit_sport(p_type text)
 returns boolean language sql immutable set search_path = '' as $$
   select coalesce(lower(p_type) in ('walk','hike','run','trailrun','virtualrun','snowshoe','snowshoeing'), false);
