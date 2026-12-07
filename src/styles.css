@@ -2621,3 +2621,18 @@ h1 {
   .activity-action-icon { display: block; width: 22px; height: 22px; }
   .activity-action-strava { color: #fc4c02; }
 }
+
+.voyager-overlap-legend {
+  position: absolute;
+  left: 16px;
+  bottom: 62px;
+  max-width: min(360px, calc(100% - 32px));
+  padding: 10px 14px;
+  border-left: 4px solid #ff962f;
+  border-radius: 6px;
+  background: rgba(2, 6, 17, .92);
+  color: #fff;
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 3;
+}

@@ -1678,6 +1678,56 @@ function GlobeSceneView({
     label: string;
     widthPixels: number;
   } | null>(null);
+  const [overlapStatus, setOverlapStatus] = useState('');
+  const [activityGraphicsRevision, setActivityGraphicsRevision] = useState(0);
+
+  useEffect(() => {
+    setOverlapStatus('');
+    const view = viewRef.current;
+    const activity = selectedActivityId
+      ? importedActivityGraphics.current.get(selectedActivityId)?.attributes.activity as ProjectActivity | undefined
+      : undefined;
+    if (!isGlobeReady || !view || !supabase || !activity || activity.pfp_type !== 'Voyager' ||
+      activity.distance_made_good === null || activity.corrected_distance === null ||
+      Number(activity.distance_made_good) >= Number(activity.corrected_distance)) return;
+
+    let cancelled = false;
+    const layer = new GraphicsLayer({ title: 'Excluded Voyager overlap', listMode: 'hide',
+      elevationInfo: { mode: 'on-the-ground' } });
+    view.map?.add(layer);
+    setOverlapStatus('Checking earlier activity overlap…');
+    void supabase.rpc('pfp_voyager_overlap_preview', { activity_id: activity.id }).then(({ data, error }) => {
+      if (cancelled) return;
+      if (error || !data) {
+        setOverlapStatus('Overlap preview unavailable.');
+        return;
+      }
+      if (data.reason === 'sport') {
+        setOverlapStatus('This activity type earns Extra Credit rather than direct journey credit.');
+        return;
+      }
+      const geometry = data.geometry as { type: string; coordinates: number[][] | number[][][] } | null;
+      if (geometry) {
+        layer.add(new Graphic({
+          geometry: { type: 'polyline', spatialReference: { wkid: 4326 },
+            paths: geometry.type === 'LineString' ? [geometry.coordinates as number[][]] : geometry.coordinates as number[][][] },
+          symbol: { type: 'simple-line', color: '#ff962f', width: 5, style: 'solid' },
+        }));
+      }
+      const mismatch = data.calculatedKilometers !== null &&
+        Math.abs(Number(data.calculatedKilometers) - Number(data.storedKilometers)) > 0.002;
+      setOverlapStatus((geometry
+        ? 'Orange: excluded overlap · within 15 m of earlier Voyager routes in the same direction and season; sections under 50 m keep credit.'
+        : 'No earlier same-season overlap found.') + (mismatch
+          ? ` Current calculation: ${formatKilometers(data.calculatedKilometers)}; saved: ${formatKilometers(data.storedKilometers)}.` : ''));
+    });
+    return () => {
+      cancelled = true;
+      view.map?.remove(layer);
+      layer.destroy();
+    };
+  }, [selectedActivityId, isGlobeReady, activityGraphicsRevision]);
+
   const loadingLogoUrl = `${import.meta.env.BASE_URL}ProjectFarPointLoader.png`;
 
   useEffect(() => {
@@ -2552,6 +2602,7 @@ function GlobeSceneView({
         );
 
         map.add(importedActivitiesLayer);
+        setActivityGraphicsRevision(revision => revision + 1);
         rebuildProgressGraphics();
         updateProgressLayerVisibility();
       }
@@ -2853,6 +2904,7 @@ function GlobeSceneView({
       className={`globe-view-shell${isGlobeReady ? ' globe-view-ready' : ' globe-view-loading'}`}
     >
       <div className='globe-view' ref={sceneNode} aria-label='3D globe' />
+      {overlapStatus && <div className='voyager-overlap-legend' role='status'>{overlapStatus}</div>}
       {scaleBar && (
         <div
           className='globe-scale-bar'
