@@ -1456,7 +1456,7 @@ h1 {
 
 .logo-lightbox-figure img {
   max-width: min(100%, 860px);
-  max-height: 84vh;
+  max-height: min(78vh, calc(100dvh - 150px));
 }
 
 .journey-summary {
@@ -2635,4 +2635,12 @@ h1 {
   font-size: 12px;
   pointer-events: none;
   z-index: 3;
+}
+
+.logo-lightbox-figure .logo-version {
+  margin-top: 10px;
+  color: #c5d4e2;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }

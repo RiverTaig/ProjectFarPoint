@@ -8,6 +8,7 @@
     "supabase:functions": "supabase functions list --remote=wfxldzfcniatpqqycskx",
     "supabase:deploy": "node scripts/deploy-edge-function.mjs",
     "test:offline": "node --experimental-strip-types --test scripts/test-trail-extraction.mjs scripts/test-offline-submission.mjs scripts/test-offline-client.mjs scripts/test-offline-content.mjs scripts/test-fpt.mjs",
+    "version:stamp": "node scripts/stamp-site-version.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
