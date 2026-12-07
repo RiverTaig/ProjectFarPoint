@@ -1,6 +1,7 @@
 import './offline/offlineLanding';
 import {
   StrictMode,
+  lazy,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -35,6 +36,9 @@ import './styles.css';
 import OfflinePreview from './offline/OfflinePreview';
 import ImportTrailPage from './ImportTrailPage';
 import ActivityEditor from './ActivityEditor';
+import ResilientMap from './ResilientMap';
+import type { MapFailure } from './mapSupport';
+const RasterActivityMap = lazy(() => import('./RasterMap'));
 import { activityTypes, earnsDirectCredit, type ActivityType } from './activityTypes';
 import ImageZoomSurface from './ImageZoomSurface';
 import ActivityMediaTools from './ActivityMediaTools';
@@ -378,40 +382,69 @@ function splitPathAtAntimeridian(path: number[][]) {
   return paths;
 }
 
+const journeyRouteCache = new globalThis.Map<string, { angles: number[]; coordinates: number[][] }>();
+
 function createAntipodalRoutePath(
   startPoint: LatLon,
   waypoint: LatLon,
   maxAngle = Math.PI,
 ) {
-  const start = toVector(startPoint);
-  const waypointVector = toVector(waypoint);
-  const direction = normalize([
-    waypointVector[0] - dot(waypointVector, start) * start[0],
-    waypointVector[1] - dot(waypointVector, start) * start[1],
-    waypointVector[2] - dot(waypointVector, start) * start[2],
-  ]);
-  const waypointAngle = Math.atan2(
-    dot(waypointVector, direction),
-    dot(waypointVector, start),
-  );
-  const routeAngles = Array.from(
-    { length: 180 },
-    (_, index) => (maxAngle * index) / 179,
-  );
+  const key = JSON.stringify([startPoint, waypoint]);
+  let route = journeyRouteCache.get(key);
+  if (!route) {
+    const start = toVector(startPoint);
+    const waypointVector = toVector(waypoint);
+    const direction = normalize([
+      waypointVector[0] - dot(waypointVector, start) * start[0],
+      waypointVector[1] - dot(waypointVector, start) * start[1],
+      waypointVector[2] - dot(waypointVector, start) * start[2],
+    ]);
+    const waypointAngle = Math.atan2(
+      dot(waypointVector, direction),
+      dot(waypointVector, start),
+    );
+    // A fixed grid for the entire journey, shared by its guide and progress.
+    // Two-kilometer segments keep the curve accurate at close zoom levels.
+    const segments = Math.ceil(halfJourneyKilometers / 2);
+    const routeAngles = Array.from({ length: segments + 1 }, (_, index) => Math.PI * index / segments);
 
-  if (waypointAngle > 0 && waypointAngle < maxAngle) {
-    routeAngles.push(waypointAngle);
-    routeAngles.sort((left, right) => left - right);
+    if (waypointAngle > 0 && waypointAngle < Math.PI) {
+      routeAngles.push(waypointAngle);
+      routeAngles.sort((left, right) => left - right);
+    }
+
+    const path = routeAngles.map((angle) => {
+      const { latitude, longitude } = toLatLon(
+        greatCirclePoint(start, direction, angle),
+      );
+
+      return [longitude, latitude];
+    });
+
+    route = { angles: routeAngles, coordinates: path };
+    journeyRouteCache.set(key, route);
   }
 
-  const path = routeAngles.map((angle) => {
-    const { latitude, longitude } = toLatLon(
-      greatCirclePoint(start, direction, angle),
-    );
-
-    return [longitude, latitude];
-  });
-
+  const limit = Number.isNaN(maxAngle) ? 0 : Math.max(0, Math.min(Math.PI, maxAngle));
+  if (limit === 0) return [];
+  if (limit === Math.PI) return splitPathAtAntimeridian(route.coordinates);
+  let low = 0, high = route.angles.length - 1;
+  while (low + 1 < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (route.angles[mid] <= limit) low = mid;
+    else high = mid;
+  }
+  const path = route.coordinates.slice(0, low + 1);
+  if (limit > route.angles[low]) {
+    const fraction = (limit - route.angles[low]) / (route.angles[low + 1] - route.angles[low]);
+    const from = route.coordinates[low], to = route.coordinates[low + 1];
+    // Cut the final guide segment, rather than generating an independently
+    // sampled curve. Unwrap longitude before interpolation at the date line.
+    path.push([
+      normalizeLongitude(from[0] + normalizeLongitude(to[0] - from[0]) * fraction),
+      from[1] + (to[1] - from[1]) * fraction,
+    ]);
+  }
   return splitPathAtAntimeridian(path);
 }
 
@@ -1594,7 +1627,22 @@ type GlobeViewProps = {
   onGlobeReadyChange: (isReady: boolean) => void;
 };
 
-function GlobeView({
+function GlobeView(props: GlobeViewProps & { activities: ProjectActivity[]; positions: ProgressPosition[] }) {
+  const journeys = useMemo(() => [
+    { name: 'Voyager', color: '#33c6ff', paths: createVoyagerRoutePath(), progressPaths: createVoyagerProgressPath(props.journeyProgress.Voyager) },
+    { name: 'Far Point Trail', color: '#a6e031', paths: createFarPointTrailPath(), progressPaths: createFarPointProgressPath(props.journeyProgress['Far Point Trail']) },
+  ], [props.journeyProgress]);
+  return <ResilientMap onReadyChange={props.onGlobeReadyChange}
+    render3D={(onUnavailable, onReady) => <GlobeSceneView {...props} onUnavailable={onUnavailable} onGlobeReadyChange={onReady} />}
+    render2D={onReady => <RasterActivityMap {...props} journeys={journeys} onReady={onReady}
+      onSelect={(activity, mode) => {
+        const selected = props.activities.find(item => item.id === activity.id);
+        if (selected) props.onMapActivitiesSelect([selected], mode);
+      }} />}
+  />;
+}
+
+function GlobeSceneView({
   selectedActivityId,
   focusActivityId,
   focusActivityKey,
@@ -1604,7 +1652,8 @@ function GlobeView({
   extraCredit,
   onGlobeReadyChange,
   onMapActivitiesSelect,
-}: GlobeViewProps) {
+  onUnavailable,
+}: GlobeViewProps & { onUnavailable: (reason: MapFailure) => void }) {
   const sceneNode = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<SceneView | null>(null);
   const openingAnimationCancelled = useRef(false);
@@ -1629,6 +1678,56 @@ function GlobeView({
     label: string;
     widthPixels: number;
   } | null>(null);
+  const [overlapStatus, setOverlapStatus] = useState('');
+  const [activityGraphicsRevision, setActivityGraphicsRevision] = useState(0);
+
+  useEffect(() => {
+    setOverlapStatus('');
+    const view = viewRef.current;
+    const activity = selectedActivityId
+      ? importedActivityGraphics.current.get(selectedActivityId)?.attributes.activity as ProjectActivity | undefined
+      : undefined;
+    if (!isGlobeReady || !view || !supabase || !activity || activity.pfp_type !== 'Voyager' ||
+      activity.distance_made_good === null || activity.corrected_distance === null ||
+      Number(activity.distance_made_good) >= Number(activity.corrected_distance)) return;
+
+    let cancelled = false;
+    const layer = new GraphicsLayer({ title: 'Excluded Voyager overlap', listMode: 'hide',
+      elevationInfo: { mode: 'on-the-ground' } });
+    view.map?.add(layer);
+    setOverlapStatus('Checking earlier activity overlap�');
+    void supabase.rpc('pfp_voyager_overlap_preview', { activity_id: activity.id }).then(({ data, error }) => {
+      if (cancelled) return;
+      if (error || !data) {
+        setOverlapStatus('Overlap preview unavailable.');
+        return;
+      }
+      if (data.reason === 'sport') {
+        setOverlapStatus('This activity type earns Extra Credit rather than direct journey credit.');
+        return;
+      }
+      const geometry = data.geometry as { type: string; coordinates: number[][] | number[][][] } | null;
+      if (geometry) {
+        layer.add(new Graphic({
+          geometry: { type: 'polyline', spatialReference: { wkid: 4326 },
+            paths: geometry.type === 'LineString' ? [geometry.coordinates as number[][]] : geometry.coordinates as number[][][] },
+          symbol: { type: 'simple-line', color: '#ff962f', width: 5, style: 'solid' },
+        }));
+      }
+      const mismatch = data.calculatedKilometers !== null &&
+        Math.abs(Number(data.calculatedKilometers) - Number(data.storedKilometers)) > 0.002;
+      setOverlapStatus((geometry
+        ? 'Orange: excluded overlap � within 15 m of earlier Voyager routes in the same direction and season; sections under 50 m keep credit.'
+        : 'No earlier same-season overlap found.') + (mismatch
+          ? ` Current calculation: ${formatKilometers(data.calculatedKilometers)}; saved: ${formatKilometers(data.storedKilometers)}.` : ''));
+    });
+    return () => {
+      cancelled = true;
+      view.map?.remove(layer);
+      layer.destroy();
+    };
+  }, [selectedActivityId, isGlobeReady, activityGraphicsRevision]);
+
   const loadingLogoUrl = `${import.meta.env.BASE_URL}ProjectFarPointLoader.png`;
 
   useEffect(() => {
@@ -2503,6 +2602,7 @@ function GlobeView({
         );
 
         map.add(importedActivitiesLayer);
+        setActivityGraphicsRevision(revision => revision + 1);
         rebuildProgressGraphics();
         updateProgressLayerVisibility();
       }
@@ -2510,32 +2610,42 @@ function GlobeView({
       loadProjectActivityGraphics();
     }
 
-    const view = new SceneView({
-      container: sceneNode.current,
-      map,
-      viewingMode: 'global',
-      camera: {
-        position: {
-          longitude: -113.95,
-          latitude: 51.05,
-          z: 28000000,
+    let view: SceneView;
+    try {
+      view = new SceneView({
+        container: sceneNode.current,
+        map,
+        viewingMode: 'global',
+        camera: {
+          position: {
+            longitude: -113.95,
+            latitude: 51.05,
+            z: 28000000,
+          },
+          heading: 0,
+          tilt: 0,
         },
-        heading: 0,
-        tilt: 0,
-      },
-      environment: {
-        background: {
-          type: 'color',
-          color: [2, 6, 17, 1],
+        environment: {
+          background: {
+            type: 'color',
+            color: [2, 6, 17, 1],
+          },
+          starsEnabled: true,
+          atmosphereEnabled: true,
         },
-        starsEnabled: true,
-        atmosphereEnabled: true,
-      },
-      ui: {
-        components: ['compass'],
-      },
-    });
+        ui: {
+          components: ['compass'],
+        },
+      });
+    } catch {
+      isDestroyed = true;
+      map.destroy(); onUnavailable('graphics'); return;
+    }
     viewRef.current = view;
+    const fatalErrorHandle = view.watch('fatalError', error => {
+      if (error && !isDestroyed) onUnavailable('graphics');
+    });
+    if (view.fatalError) onUnavailable('graphics');
     directionOverlay = attachActivityDirectionOverlay(
       view, sceneNode.current.parentElement!,
       () => selectedActivityGraphic.current,
@@ -2577,7 +2687,7 @@ function GlobeView({
       ];
 
       if (basemapLayers.length === 0) {
-        startOpeningAnimation();
+        onUnavailable('loading');
         return;
       }
 
@@ -2589,8 +2699,9 @@ function GlobeView({
         )
       ).filter((layerView): layerView is LayerView => Boolean(layerView));
 
-      if (isDestroyed || layerViews.length === 0) {
-        startOpeningAnimation();
+      if (isDestroyed) return;
+      if (layerViews.length === 0 || map.basemap?.baseLayers.some(layer => Boolean(layer.loadError))) {
+        onUnavailable('loading');
         return;
       }
 
@@ -2632,15 +2743,13 @@ function GlobeView({
         return;
       }
 
-      setIsGlobeReady(true);
-      onGlobeReadyChange(true);
       updateProgressLayerVisibility();
-      waitForInitialImagery().catch(startOpeningAnimation);
+      waitForInitialImagery().catch(() => { if (!isDestroyed) onUnavailable('loading'); });
       initialImageryFallbackTimeout = window.setTimeout(
-        startOpeningAnimation,
+        () => { if (!isDestroyed && !hasStartedOpeningAnimation) onUnavailable('loading'); },
         30000,
       );
-    });
+    }).catch(() => { if (!isDestroyed) onUnavailable('graphics'); });
     let clickSequence = 0;
     const clickHandle = view.on('click', async (event) => {
       const sequence = ++clickSequence;
@@ -2782,18 +2891,20 @@ function GlobeView({
       imageryLayerHandles.forEach((handle) => handle.remove());
       clickHandle.remove();
       progressVisibilityHandle.remove();
+      fatalErrorHandle.remove();
       directionOverlay?.remove();
       directionOverlayRef.current = null;
       view.destroy();
       farPointTrailUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [onGlobeReadyChange, onMapActivitiesSelect]);
+  }, [onGlobeReadyChange, onMapActivitiesSelect, onUnavailable]);
 
   return (
     <div
       className={`globe-view-shell${isGlobeReady ? ' globe-view-ready' : ' globe-view-loading'}`}
     >
       <div className='globe-view' ref={sceneNode} aria-label='3D globe' />
+      {overlapStatus && <div className='voyager-overlap-legend' role='status'>{overlapStatus}</div>}
       {scaleBar && (
         <div
           className='globe-scale-bar'
@@ -3251,7 +3362,7 @@ function AddActivityPage({ session }: AddActivityPageProps) {
     const activityId = selectedActivity.id;
     let cancelled = false;
     setIsLoadingContent(true);
-    setContentMessage('Loading Strava description and photos�');
+    setContentMessage('Loading Strava description and photosï¿½');
     void (async () => {
       try {
         const { data, error } = await client.functions.invoke('strava-activity-content', { body: { activityId } });
@@ -3892,7 +4003,7 @@ function AddActivityPage({ session }: AddActivityPageProps) {
 
                             <label className='activity-image-file-field'>
                               <ActivityImagePreview file={image.file} />
-                              <span>File{image.file ? ` � ${image.file.name}` : ''}</span>
+                              <span>File{image.file ? ` ï¿½ ${image.file.name}` : ''}</span>
                               <input
                                 type='file'
                                 accept='image/jpeg,image/png,image/webp,image/gif'
@@ -6502,6 +6613,8 @@ function App() {
             )}
           </button>
           <GlobeView
+            activities={allProjectActivities}
+            positions={[...progressPositionsByActivityId.values()]}
             selectedActivityId={selectedActivity?.id ?? null}
             focusActivityId={mapFocusActivityId}
             focusActivityKey={mapFocusActivityKey}

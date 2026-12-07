@@ -1,5 +1,11 @@
 Activity types and Extra Credit advances
 
+If Voyager reports a missing pfp_activity_season(timestamptz,jsonb) function
+on a database where this migration was already applied, run only
+supabase/migrations/20261206140000_restore_voyager_season_helper.sql.
+Do not rerun the full activity-types migration. The corrected original
+migration now installs its season-helper dependency for new installations.
+
 Deploy in this order:
 1. Run supabase/migrations/20261206120000_activity_types_and_credit_advances.sql
    in Supabase SQL Editor. Requires the earlier Extra Credit migrations and

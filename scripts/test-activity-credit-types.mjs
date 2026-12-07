@@ -21,7 +21,10 @@ try {
  pfp_type text,sport_type text,started_at timestamptz,corrected_distance numeric,distance_made_good numeric,
  superseded_by_activity_id uuid,geometry_geojson jsonb,activity_geometry geometry,source text,source_activity_id bigint);
  create function pfp_activity_geometry_from_geojson(g jsonb) returns geometry language sql immutable as $$select st_setsrid(st_geomfromgeojson(g),4326)$$;
- create function pfp_activity_season(timestamptz,jsonb) returns text language sql immutable as $$select 'winter'::text$$;`);
+`);
+ const legacy=sql('20260620180000_distance_made_good_same_season');
+ await pg.exec(legacy.slice(0,legacy.indexOf('$$;')+3));
+ assert.equal((await pg.query("select to_regprocedure('public.pfp_activity_season(timestamptz,jsonb)') as helper")).rows[0].helper,null,'Start with the older production schema, not a stub');
  await pg.exec(sql('20261201140000_extra_credit_ledger'));
  await pg.exec(sql('20261201150000_automatic_repeat_credit'));
  await pg.exec(sql('20261206120000_activity_types_and_credit_advances'));
@@ -74,5 +77,14 @@ try {
    :await pg.query(`select pfp_offline_far_point_credit_km($1,$2,'2026-12-06','strava',999,1000) as km`,[owner,geometry]);
   assert.equal(Number(result.rows[0].km),1,`${path}: raft must not consume walk credit`);
  }
+ await pg.exec('drop function public.pfp_activity_season(timestamptz,jsonb)');
+ await assert.rejects(pg.query(`select pfp_distance_made_good_km($1,'2026-12-06','strava',999,15,1000)`,[geometry]),/pfp_activity_season/);
+ await pg.exec(sql('20261206140000_restore_voyager_season_helper'));
+ assert.equal(Number((await pg.query(`select pfp_distance_made_good_km($1,'2026-12-06','strava',999,15,1000) as km`,[geometry])).rows[0].km),1);
+ const seasons=(await pg.query(`select pfp_activity_season('2026-12-06','{"coordinates":[[0,45]]}') as north,
+ pfp_activity_season('2026-12-06','{"coordinates":[[0,-45]]}') as south,
+ pfp_activity_season(null,null) as missing`)).rows[0];
+ assert.deepEqual(seasons,{north:'fall',south:'spring',missing:null});
+ console.log('PASS: missing-helper failure reproduced; migration dependency and standalone repair restore Voyager calculation, hemisphere handling and null-date behavior.');
  console.log('PASS: type eligibility, zero non-foot direct/repeat credit, atomic allocation, idempotent retries, reallocation, negative balances, repayment, corrections, permissions, deletion and overlap eligibility.');
 }finally{await pg.close();}
