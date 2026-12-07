@@ -33,6 +33,7 @@ import { getActivitySeason } from './activitySeason';
 import { ExtraCreditLink, ExtraCreditManager, useCreditLedger, type CreditLedger } from './ExtraCredit';
 import { equatorPaths, equatorKilometers, extraCreditColor, type CreditEntry } from './creditLedger';
 import './styles.css';
+import { siteVersion } from './siteVersion';
 import OfflinePreview from './offline/OfflinePreview';
 import ImportTrailPage from './ImportTrailPage';
 import ActivityEditor from './ActivityEditor';
@@ -6638,6 +6639,9 @@ function App() {
               src={logoUrl}
               alt='Project FarPoint logo with planet Earth in space'
             />
+            <figcaption className='logo-version' title='Version timestamp in Pacific time'>
+              ver: {siteVersion}
+            </figcaption>
           </figure>
         </ImageLightbox>
       )}
