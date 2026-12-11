@@ -38,12 +38,14 @@ try{
   await open.click();
   assert.equal(await page.locator('.credit-history li').count(),0,'automatic activity history is not rendered');
   assert.equal(await page.getByLabel('Entry type').locator('option[value=repeat]').count(),0);
+  assert.equal(await page.getByLabel('Unit').inputValue(),'km','kilometers are the default');
+  await page.getByLabel('Unit').selectOption('mi');
   await page.getByLabel('Distance',{exact:true}).fill('10');await page.getByLabel('Notes / Strava reference').fill('Treadmill Strava record');
   await page.getByRole('button',{name:'Log distance',exact:true}).click();
   await page.getByText('Distance added to Extra Credit.').waitFor();
   assert.equal(await page.evaluate(()=>window.lastCreditRequest.p_kilometers),16.093);
   const stats=page.locator('.credit-account-stats');
-  assert.match(await stats.innerText(),/Treadmill logged\s+10 mi/);
+  assert.match(await stats.innerText(),/Treadmill logged\s+16\.093 km/);
   assert.match(await stats.innerText(),/Allocated to Far Point Trail\s+0 km/);
   await page.getByLabel('Entry type').selectOption('transfer');await page.getByLabel('Distance',{exact:true}).fill('5');
   await page.getByLabel('Non-walking section / Strava reference').fill('River kayak segment');
@@ -56,7 +58,7 @@ try{
   await page.getByRole('button',{name:'Transfer credit',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('.credit-account-stats>div').innerText==='Available\n-81.907 km');
   await page.getByLabel('Entry type').selectOption('treadmill');
-  await page.getByLabel('Unit').selectOption('km');
+  assert.equal(await page.getByLabel('Unit').inputValue(),'km','switching back to treadmill defaults to kilometers');
   await page.getByLabel('Distance',{exact:true}).fill('10');
   await page.getByLabel('Notes / Strava reference').fill('Pay back advance');
   await page.getByRole('button',{name:'Log distance',exact:true}).click();

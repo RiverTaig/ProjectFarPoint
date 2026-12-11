@@ -1,3 +1,4 @@
+import type { ViewerLocationMapProps } from './useViewerLocation';
 import { useEffect, useRef, useState } from 'react';
 import * as L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -10,7 +11,7 @@ export type RasterActivity = {
   geometry_simplified_medium?: Line | null; geometry_geojson?: Line | null;
 };
 export type RasterJourney = { name: string; color: string; paths: number[][][]; progressPaths: number[][][] };
-type Props<T extends RasterActivity> = {
+type Props<T extends RasterActivity> = ViewerLocationMapProps & {
   activities: T[]; journeys: RasterJourney[];
   positions: { activity: T; position: Position }[];
   selectedActivityId: string | null;
@@ -46,7 +47,6 @@ export default function RasterMap<T extends RasterActivity>(props: Props<T>) {
     const streets=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     });
-    L.control.layers({ Satellite:satellite, 'Street map':streets }).addTo(view);
     L.control.scale({imperial:false}).addTo(view);
     let errors=0, loaded=false, switched=false;
     satellite.on('tileload',()=>{loaded=true;setTileMessage('');});
@@ -103,6 +103,25 @@ export default function RasterMap<T extends RasterActivity>(props: Props<T>) {
     const point=props.positions.find(p=>p.activity.id===props.focusProgressActivityId)?.position;
     if(point)map.current?.setView([point.latitude,point.longitude],12,{animate:false});
   },[ready,props.focusProgressActivityId,props.focusProgressActivityKey,props.positions]);
+  useEffect(() => {
+    if (!ready || !map.current || !props.viewerLocation) return;
+    const { latitude, longitude, accuracy } = props.viewerLocation;
+    const marker = L.marker([latitude, longitude], {
+      icon: L.divIcon({ className: 'viewer-location-icon', html: '<span class="viewer-location-dot" role="img" aria-label="Your current location"></span>',
+        iconSize: [16,16], iconAnchor: [8,8] }),
+      interactive: false, zIndexOffset: 1000,
+    }).addTo(map.current);
+    marker.bindTooltip(`Your location (accuracy approximately ${Math.round(accuracy)} m)`);
+    return () => { marker.remove(); };
+  }, [ready, props.viewerLocation]);
+  const lastLocationFocus = useRef(0);
+  useEffect(() => {
+    if (!ready || !props.viewerLocation || !props.locationFocusKey || lastLocationFocus.current === props.locationFocusKey) return;
+    lastLocationFocus.current = props.locationFocusKey;
+    const { latitude, longitude, accuracy } = props.viewerLocation;
+    const bounds = L.latLng(latitude, longitude).toBounds(Math.max(500, accuracy * 4));
+    map.current?.fitBounds(bounds, { padding: [40,40], maxZoom: 16, animate: false });
+  }, [ready, props.viewerLocation, props.locationFocusKey]);
   return <><div ref={host} className='raster-map' role='region' aria-label='2D activity map' />
     {tileMessage&&<p role='status' className='raster-map-status'>{tileMessage}</p>}</>;
 }

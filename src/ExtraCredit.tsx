@@ -45,10 +45,10 @@ export function ExtraCreditLink({ ledger, journey, onOpen }: { ledger: CreditLed
 
 export function ExtraCreditManager({ ledger, owner, onClose }: { ledger: CreditLedger; owner: boolean; onClose: () => void }) {
   const { summary, entries, ready, status, refresh } = ledger;
-  const treadmillMiles = useMemo(() => entries.filter(entry => entry.kind === 'treadmill').reduce((meters, entry) => meters + Math.round(Number(entry.kilometers) * 1000), 0) / 1000 / 1.609344, [entries]);
+  const treadmillKilometers = useMemo(() => entries.filter(entry => entry.kind === 'treadmill').reduce((meters, entry) => meters + Math.round(Number(entry.kilometers) * 1000), 0) / 1000, [entries]);
   const [kind, setKind] = useState<CreditEntry['kind']>('treadmill');
   const [distance, setDistance] = useState('');
-  const [unit, setUnit] = useState('mi');
+  const [unit, setUnit] = useState('km');
   const [date, setDate] = useState(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`; });
   const [description, setDescription] = useState('');
   const [destination, setDestination] = useState('Voyager');
@@ -96,12 +96,12 @@ export function ExtraCreditManager({ ledger, owner, onClose }: { ledger: CreditL
         <div><span>Available</span><strong>{ready ? kmLabel(summary.available) : '—'}</strong></div>
         <div><span>Lifetime earned</span><strong>{ready ? kmLabel(summary.earned) : '—'}</strong></div>
         <div><span>Transferred</span><strong>{ready ? kmLabel(summary.transferred) : '—'}</strong></div>
-        <div><span>Treadmill logged</span><strong>{ready ? `${treadmillMiles.toLocaleString(undefined, { maximumFractionDigits: 2 })} mi` : '—'}</strong></div>
+        <div><span>Treadmill logged</span><strong>{ready ? kmLabel(treadmillKilometers) : '—'}</strong></div>
         <div><span>Allocated to Voyager</span><strong>{ready ? kmLabel(summary.destinations.Voyager) : '—'}</strong></div>
         <div><span>Allocated to Far Point Trail</span><strong>{ready ? kmLabel(summary.destinations['Far Point Trail']) : '—'}</strong></div>
       </div>
       <details className='credit-explanation' open={!owner}><summary>How Extra Credit works</summary>
-      <p>Extra Credit is walking, hiking, running, or snowshoeing distance held in reserve for the journey. It comes from treadmill sessions and repeated route segments that do not qualify for additional journey progress.</p>
+      <p>Extra Credit is walking, hiking, running, or snowshoeing distance held in reserve for the journey. It comes from treadmill sessions and repeated route segments that do not qualify for additional progress on Voyager or the Far Point Trail.</p>
       <p>A repeated segment is a stretch of trail or road covered on an earlier activity. On Voyager, that stretch can earn journey credit again in a different season. On the Far Point Trail, it earns journey credit only once. When a repeat does not qualify, its distance becomes Extra Credit instead.</p>
       <figure className='credit-repeat-example'>
         <figcaption>A repeated segment, illustrated</figcaption>
@@ -126,16 +126,16 @@ export function ExtraCreditManager({ ledger, owner, onClose }: { ledger: CreditL
         <div className='credit-example-key'><span><i className='credit-repeat-swatch' />2 km repeated → Extra Credit</span><span><i className='credit-new-swatch' />3 km new → journey progress</span></div>
         <p>Here, A to B has already earned credit under the journey’s rules. The later walk adds 3 km to journey progress and saves the repeated 2 km as Extra Credit. </p>
       </figure>
-      <p>The reserve supports sections of Voyager or the Far Point Trail where the activity was kayaking, rafting, or skiing. Each kilometer allocated to a journey uses one kilometer of Extra Credit. Allocations may exceed the current reserve; future earnings repay the deficit. The balance is earned distance minus allocations. A negative balance is an advance that future treadmill miles or other earned credit will repay.</p>
+      <p>The reserve supports sections of Voyager or the Far Point Trail where the activity was kayaking, rafting, skiing, or cycling. Each kilometer allocated to a journey uses one kilometer of Extra Credit. Allocations may exceed the current reserve; future earnings repay the deficit. The balance is earned distance minus allocations. A negative balance is an advance that future treadmill distance or other earned credit will repay.</p>
       <p className='credit-map-note'><span className='credit-map-swatch' />The equatorial progress trail starts on the equator at 0 degrees longitude and grows eastward with earned distance. Muted amber marks credit already transferred; bright amber marks what’s available. One lap is 40,075 km.</p>
       </details>
       {!ready && <div className='credit-status'><p>{status}</p><button className='credit-button' onClick={() => void refresh()}>Retry</button></div>}
       {owner && ready && <form className='credit-form' onSubmit={save} onChange={() => { setRequestId(crypto.randomUUID()); setMessage(''); }}>
         <h3>Record distance</h3>
         <fieldset disabled={busy}>
-          <label className='credit-full'>Entry type<select value={kind} onChange={e => { setKind(e.target.value as CreditEntry['kind']); setUnit(e.target.value === 'transfer' ? 'km' : 'mi'); }}><option value='treadmill'>Treadmill walk / run</option><option value='opening'>Previously accrued Extra Credit</option><option value='transfer'>Transfer to a journey</option></select></label>
+          <label className='credit-full'>Entry type<select value={kind} onChange={e => { setKind(e.target.value as CreditEntry['kind']); setUnit('km'); }}><option value='treadmill'>Treadmill walk / run</option><option value='opening'>Previously accrued Extra Credit</option><option value='transfer'>Transfer to a journey</option></select></label>
           <label>Distance<input type='number' inputMode='decimal' min='0.001' step='0.001' required value={distance} onChange={e => setDistance(e.target.value)} /></label>
-          <label>Unit<select value={unit} onChange={e => setUnit(e.target.value)}><option value='mi'>Miles</option><option value='km'>Kilometers</option></select></label>
+          <label>Unit<select value={unit} onChange={e => setUnit(e.target.value)}><option value='km'>Kilometers</option><option value='mi'>Miles</option></select></label>
           <label>Date<input type='date' required value={date} onChange={e => setDate(e.target.value)} /></label>
           {kind === 'transfer' && <label>Apply to<select value={destination} onChange={e => setDestination(e.target.value)}><option>Voyager</option><option>Far Point Trail</option></select></label>}
           <label className='credit-full'>{kind === 'transfer' ? 'Non-walking section / Strava reference' : 'Notes / Strava reference'}<input required maxLength={500} value={description} placeholder={kind === 'transfer' ? 'e.g. Kayak crossing, Lake …' : 'e.g. Evening treadmill walk'} onChange={e => setDescription(e.target.value)} /></label>
