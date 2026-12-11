@@ -1,6 +1,6 @@
 import { Component, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { graphicsInstructions, supportsWebGL2, type MapFailure } from './mapSupport';
+import { supportsWebGL2, type MapFailure } from './mapSupport';
 import './mapFallback.css';
 
 class MapBoundary extends Component<{ children: ReactNode; onFailure: () => void }, { failed: boolean }> {
@@ -10,10 +10,13 @@ class MapBoundary extends Component<{ children: ReactNode; onFailure: () => void
   render() { return this.state.failed ? null : this.props.children; }
 }
 
-export default function ResilientMap({ render3D, render2D, onReadyChange }: {
+export default function ResilientMap({ render3D, render2D, onReadyChange, onLocate, locationBusy = false, locationMessage = '' }: {
   render3D: (onFailure: (reason: MapFailure) => void, onReady: (ready: boolean) => void) => ReactNode;
   render2D: (onReady: (ready: boolean) => void) => ReactNode;
   onReadyChange: (ready: boolean) => void;
+  onLocate?: () => void;
+  locationBusy?: boolean;
+  locationMessage?: string;
 }) {
   const [reason, setReason] = useState<MapFailure | null>(() => supportsWebGL2() ? null : 'graphics');
   const [attempt, setAttempt] = useState(0);
@@ -47,15 +50,6 @@ export default function ResilientMap({ render3D, render2D, onReadyChange }: {
     readyRef.current = false; onReadyChange(false); setAttempt(value => value + 1); setReason(null);
   }
   return <div className={`resilient-map${reason ? ' resilient-map-2d' : ''}`}>
-    {reason !== null && <div className='map-fallback-notice' role='status'>
-      <div><strong>Showing the 2D map</strong><p>{reason === 'graphics'
-        ? 'The 3D globe is unavailable with your current browser or graphics settings.'
-        : reason === 'loading' ? 'The 3D map could not finish loading.' : 'You switched to the 2D map.'} Your activities, photos, search, and progress are still available.</p></div>
-      <div className='map-fallback-actions'>
-        <details><summary>How to enable 3D</summary><p>{reason === 'loading' ? 'Check your connection and try 3D again. If it still fails, ' : ''}{graphicsInstructions(navigator.userAgent)} After restarting, reopen this page. The website cannot change browser settings for you.</p></details>
-        <button type='button' onClick={retry}>Try 3D again</button>
-      </div>
-    </div>}
     <div className='resilient-map-content' ref={contentRef}>
       {reason === null ? <MapBoundary key={attempt} onFailure={() => fallBack('graphics')}>
         {render3D(fallBack, onReady)}
@@ -65,7 +59,15 @@ export default function ResilientMap({ render3D, render2D, onReadyChange }: {
       </div> : <MapBoundary onFailure={() => setRasterFailed(true)}><Suspense fallback={<p className='map-fallback-loading' role='status'>Opening 2D map…</p>}>
           {render2D(onReady)}
         </Suspense></MapBoundary>}
-      {reason === null && <button type='button' className='map-switch-2d' onClick={() => fallBack('manual')}>Use 2D map</button>}
+      {onLocate && <button type='button' className='map-locate' onClick={onLocate}
+        disabled={locationBusy} aria-label={locationBusy ? 'Finding your location' : 'Zoom to my location'}
+        title='Zoom to my location' aria-busy={locationBusy}>
+        <svg aria-hidden='true' viewBox='0 0 24 24'><circle cx='12' cy='12' r='6'/><circle cx='12' cy='12' r='2'/><path d='M12 2v4m0 12v4M2 12h4m12 0h4'/></svg>
+      </button>}
+      {locationMessage && <p className='map-location-message' role='status'>{locationMessage}</p>}
+      <button type='button' className='map-switch-2d' aria-label={reason === null ? 'Switch to 2D map' : 'Switch to 3D map'} onClick={reason === null ? () => fallBack('manual') : retry}>
+        {reason === null ? '2D' : '3D'}
+      </button>
     </div>
   </div>;
 }

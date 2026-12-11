@@ -34,6 +34,9 @@ import { ExtraCreditLink, ExtraCreditManager, useCreditLedger, type CreditLedger
 import { equatorPaths, equatorKilometers, extraCreditColor, type CreditEntry } from './creditLedger';
 import './styles.css';
 import { siteVersion } from './siteVersion';
+import ProjectStory from './ProjectStory';
+import { useViewerLocation, type ViewerLocationMapProps } from './useViewerLocation';
+import { attachViewerLocation } from './viewerLocation3D';
 import OfflinePreview from './offline/OfflinePreview';
 import ImportTrailPage from './ImportTrailPage';
 import ActivityEditor from './ActivityEditor';
@@ -1629,13 +1632,15 @@ type GlobeViewProps = {
 };
 
 function GlobeView(props: GlobeViewProps & { activities: ProjectActivity[]; positions: ProgressPosition[] }) {
+  const location = useViewerLocation();
+  const locationProps = { viewerLocation: location.position, locationFocusKey: location.focusKey };
   const journeys = useMemo(() => [
     { name: 'Voyager', color: '#33c6ff', paths: createVoyagerRoutePath(), progressPaths: createVoyagerProgressPath(props.journeyProgress.Voyager) },
     { name: 'Far Point Trail', color: '#a6e031', paths: createFarPointTrailPath(), progressPaths: createFarPointProgressPath(props.journeyProgress['Far Point Trail']) },
   ], [props.journeyProgress]);
-  return <ResilientMap onReadyChange={props.onGlobeReadyChange}
-    render3D={(onUnavailable, onReady) => <GlobeSceneView {...props} onUnavailable={onUnavailable} onGlobeReadyChange={onReady} />}
-    render2D={onReady => <RasterActivityMap {...props} journeys={journeys} onReady={onReady}
+  return <ResilientMap onReadyChange={props.onGlobeReadyChange} onLocate={location.locate} locationBusy={location.busy} locationMessage={location.message}
+    render3D={(onUnavailable, onReady) => <GlobeSceneView {...props} {...locationProps} onUnavailable={onUnavailable} onGlobeReadyChange={onReady} />}
+    render2D={onReady => <RasterActivityMap {...props} {...locationProps} journeys={journeys} onReady={onReady}
       onSelect={(activity, mode) => {
         const selected = props.activities.find(item => item.id === activity.id);
         if (selected) props.onMapActivitiesSelect([selected], mode);
@@ -1654,7 +1659,9 @@ function GlobeSceneView({
   onGlobeReadyChange,
   onMapActivitiesSelect,
   onUnavailable,
-}: GlobeViewProps & { onUnavailable: (reason: MapFailure) => void }) {
+  viewerLocation,
+  locationFocusKey,
+}: GlobeViewProps & ViewerLocationMapProps & { onUnavailable: (reason: MapFailure) => void }) {
   const sceneNode = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<SceneView | null>(null);
   const openingAnimationCancelled = useRef(false);
@@ -1679,11 +1686,9 @@ function GlobeSceneView({
     label: string;
     widthPixels: number;
   } | null>(null);
-  const [overlapStatus, setOverlapStatus] = useState('');
   const [activityGraphicsRevision, setActivityGraphicsRevision] = useState(0);
 
   useEffect(() => {
-    setOverlapStatus('');
     const view = viewRef.current;
     const activity = selectedActivityId
       ? importedActivityGraphics.current.get(selectedActivityId)?.attributes.activity as ProjectActivity | undefined
@@ -1696,15 +1701,13 @@ function GlobeSceneView({
     const layer = new GraphicsLayer({ title: 'Excluded Voyager overlap', listMode: 'hide',
       elevationInfo: { mode: 'on-the-ground' } });
     view.map?.add(layer);
-    setOverlapStatus('Checking earlier activity overlap…');
     void supabase.rpc('pfp_voyager_overlap_preview', { activity_id: activity.id }).then(({ data, error }) => {
       if (cancelled) return;
       if (error || !data) {
-        setOverlapStatus('Overlap preview unavailable.');
+        if (error) console.error('Overlap preview unavailable.', error);
         return;
       }
       if (data.reason === 'sport') {
-        setOverlapStatus('This activity type earns Extra Credit rather than direct journey credit.');
         return;
       }
       const geometry = data.geometry as { type: string; coordinates: number[][] | number[][][] } | null;
@@ -1717,10 +1720,13 @@ function GlobeSceneView({
       }
       const mismatch = data.calculatedKilometers !== null &&
         Math.abs(Number(data.calculatedKilometers) - Number(data.storedKilometers)) > 0.002;
-      setOverlapStatus((geometry
-        ? 'Orange: excluded overlap · within 15 m of earlier Voyager routes in the same direction and season; sections under 50 m keep credit.'
-        : 'No earlier same-season overlap found.') + (mismatch
-          ? ` Current calculation: ${formatKilometers(data.calculatedKilometers)}; saved: ${formatKilometers(data.storedKilometers)}.` : ''));
+      if (mismatch) {
+        console.warn('Voyager credit differs from the current calculation.', {
+          activityId: activity.id,
+          calculatedKilometers: data.calculatedKilometers,
+          storedKilometers: data.storedKilometers,
+        });
+      }
     });
     return () => {
       cancelled = true;
@@ -1728,6 +1734,25 @@ function GlobeSceneView({
       layer.destroy();
     };
   }, [selectedActivityId, isGlobeReady, activityGraphicsRevision]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    const host = sceneNode.current?.parentElement;
+    if (!isGlobeReady || !view || !host || !viewerLocation) return;
+    return attachViewerLocation(view, host, viewerLocation);
+  }, [isGlobeReady, viewerLocation]);
+
+  const lastLocationFocus = useRef(0);
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!isGlobeReady || !view || !viewerLocation || !locationFocusKey || lastLocationFocus.current === locationFocusKey) return;
+    lastLocationFocus.current = locationFocusKey;
+    openingAnimationCancelled.current = true;
+    view.animation?.stop();
+    void view.goTo(new Camera({ position: { longitude: viewerLocation.longitude, latitude: viewerLocation.latitude,
+      z: Math.max(1200, viewerLocation.accuracy * 5) }, tilt: 0 }), { animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches })
+      .catch(error => { if (error?.name !== 'AbortError') console.error('Could not center on your location.', error); });
+  }, [isGlobeReady, viewerLocation, locationFocusKey]);
 
   const loadingLogoUrl = `${import.meta.env.BASE_URL}ProjectFarPointLoader.png`;
 
@@ -2905,7 +2930,6 @@ function GlobeSceneView({
       className={`globe-view-shell${isGlobeReady ? ' globe-view-ready' : ' globe-view-loading'}`}
     >
       <div className='globe-view' ref={sceneNode} aria-label='3D globe' />
-      {overlapStatus && <div className='voyager-overlap-legend' role='status'>{overlapStatus}</div>}
       {scaleBar && (
         <div
           className='globe-scale-bar'
@@ -6406,160 +6430,7 @@ function App() {
               isArriving
             />
           ) : (
-            <div className='welcome-copy'>
-              <h2>OVERVIEW</h2>
-              <p>
-                Project Far Point is a geo-blog documenting my multi-year
-                retirement-dream of walking a cumulative
-                distance equal to the circumference of the Earth: 40,076
-                kilometers (24,902 miles). Over that time, thousands of
-                excursions will become the real-world steps for two
-                imagined journeys -{' '}
-                <strong className='journey-voyager'>Voyager</strong> and the
-                <strong className='journey-far-point'>
-                  {' '}
-                  Far Point Trail
-                </strong>. The <i>virtual</i> paths for Voyager and the Far
-                Point Trail start in the Southern Alps of New Zealand midway
-                along the 3000 km Te Araroa Trail; from that point, two great
-                semi-circles traveling in exact opposite directions wrap
-                completely around Earth to the FAR POINT of the planet in Spain.
-                The virtual paths reunite after 20,038 km each along the famed
-                Camino de Santiago at the exact antipode of the Te Araroa
-                Trail's starting point in New Zealand.
-              </p>
-
-              <p>
-                <strong className='journey-voyager'>Voyager</strong> is named
-                after the NASA space probes launched in 1977. Now over 26
-                billion kilometers from Earth, Voyager 1 is the most distant
-                human-made object and the first to explore interstellar space.
-                The real-world goal for Project Far Point's Voyager is to live
-                up to its namesake - to go far and boldly explore. Voyager will
-                visit all 50 US states, 12 Canadian provinces and territories,
-                24 countries, and 100 state and national parks located
-                throughout the world. With each new adventure, Voyager's
-                progress path will grow on the globe, bringing it closer to its
-                destination and creating a tapestry of stories, photos, and
-                videos along the way.
-              </p>
-              <p>
-                The second part of the project, the{' '}
-                <strong className='journey-far-point'> Far Point Trail</strong>,
-                is Voyager's wild twin. The Far Point Trail is a wilderness trek
-                linking some of North America's most iconic long-distance
-                trails. In Canada the route connects the Great Divide Trail and
-                the Trans Canada Trail, by following the legendary paddle
-                strokes of David Thompson down the Columbia River. In the United
-                States, the route connects sections of the Pacific Northwest
-                Trail, the Continental Divide Trail, the Arizona Trail, the
-                Pacific Crest Trail, and the Oregon and California Coast trails.
-              </p>
-              <p>
-                With patience and endurance, Voyager and the Far Point Trail
-                will one day combine to complete a full <i>virtual </i>{' '}
-                circumnavigation of the Earth. You can explore the map and
-                activities by clicking on the routes and markers and follow
-                along as the progress paths grow with each new walk. You will
-                find photos, videos, and stories from the adventures, as well as
-                reflections on the experience of connecting with the world
-                through travel and imagination.
-              </p>
-              <p>
-                The destination may be years away, but the adventure begins with
-                the next step. I invite you to follow along and share in my
-                journey.
-              </p>
-              <p>
-                <strong> River Madsen - November 2026</strong>
-              </p>
-              <div>
-                <h2>RULES</h2>
-                <ol>
-                  <li>
-                    <strong>Permitted Activities:</strong>{' '}
-                    Only outdoor walking, hiking, running, and snowshoeing qualify
-                    for direct distance credit on Voyager and the Far Point
-                    Trail. Kayaking, rafting, and skiing do not qualify
-                    for <i>direct distance credit</i> but may be shown on the map when backed by "extra credit" as described below.
-                    
-                  </li>
-                  <li>
-                    <strong>Direction of Travel:</strong>
-                    {' '}The Far Point Trail must be traveled in the designated
-                    direction, from the Great Divide Trail's starting point at
-                    Waterton Lake to the summit of Mount Whitney. Individual
-                    trail segments may be completed in any order, provided each
-                    is traveled in the designated direction.
-                  </li>
-                  <li>
-                    <strong>Out-and-Back Routes:</strong>
-                    {' '}Out-and-back routes are permitted on Voyager, with distance
-                    credited in both directions, subject to the rules governing
-                    repeated segments.
-                  </li>
-                  <li>
-                    <strong>Repeated Segments:</strong>
-                    {' '}On the Far Point Trail, repeated travel over the same
-                    segment or in reversed direction does not earn additional distance credit. On
-                    Voyager, repeated segments qualify for additional credit
-                    only when completed in a different season (winter, spring,
-                    summer, or fall).
-                  </li>
-                  <li>
-                    <strong>Extra Credit:</strong>
-                    {' '}Distance traveled on repeated segments that does not qualify
-                    for direct credit is accumulated as <em>extra credit</em>.
-                    Indoor running or walking on a treadmill also qualifies as extra credit. These
-                    credits may be applied to either Voyager or the Far Point
-                    Trail to account for sections where walking was not the mode of travel,
-                    such as kayaking, river rafting, or skiing routes. Allocations may temporarily exceed the reserve, with future treadmill miles repaying the deficit. In this way, all credited
-                    distance is ultimately supported by an equivalent
-                    distance walked, hiked, jogged, or run.
-                  </li>
-                  <li>
-                    <strong>Activity Recording:</strong>
-                    {' '}All activities must be recorded and documented in Strava.
-                    When circumstances prevent a complete GPS recording, such as
-                    a depleted phone battery or equipment failure, the activity
-                    must still be documented as accurately as possible,
-                    including an explanation of the missing or incomplete data.
-                  </li>
-                  <li>
-                    <strong>Photographic Documentation:</strong>
-                    {' '}Each activity must include at least one geotagged photograph
-                    and a brief description of the route or activity completed.
-                  </li>
-                </ol>
-                <h4>Voyager Goals</h4>
-                <p>
-                  <ol>
-                    <li>
-                      Visit all 50 US states and complete at least 100 km in
-                      each.
-                    </li>
-                    <li>
-                      Visit 12 provinces and terriorties in Canada and complete
-                      at least 100 km in each.
-                    </li>
-                    <li>
-                      Visit 24 countries and complete at least 100 km in each.
-                    </li>
-                    <li>
-                      Visit 100+ state and national parks throughout the world.
-                    </li>
-                    <li>
-                      Raft or kayak 50 km on 20 rivers (using extra-credit to
-                      back the kilometers logged).
-                    </li>
-                    <li>
-                      Kayak 10 km on 100 lakes (using extra-credit to back the
-                      kilometers logged).
-                    </li>
-                  </ol>
-                </p>
-              </div>
-            </div>
+            <ProjectStory />
           )}
         </article>
         <div

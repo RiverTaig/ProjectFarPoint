@@ -22,7 +22,7 @@ The migration was validated locally and has not been applied to remote Supabase.
 
 Apply `supabase/migrations/20261207120000_voyager_overlap_preview.sql` before deploying the overlap-preview frontend. This adds a read-only RPC using existing activity read permissions; it does not recalculate or update saved credit.
 
-Selecting a Voyager activity with less made good than its total distance highlights excluded sections in orange on the 3D globe. The preview uses full stored geometry and the current calculator's 15-meter buffer, season, sport, chronology, and source exclusions. The map's base route may use simplified geometry. If current calculated credit differs from saved credit by more than 0.002 km, the legend reports both values. Missing geometry, unavailable RPCs, and activity types earning Extra Credit receive explanatory messages.
+Selecting a Voyager activity with less made good than its total distance highlights excluded sections in orange on the 3D globe. The preview uses full stored geometry and the current calculator's 15-meter buffer, season, sport, chronology, and source exclusions. The map's base route may use simplified geometry. The orange highlights appear without an explanatory map overlay. Credit mismatches exceeding 0.002 km and RPC errors are logged to the browser console for diagnosis.
 
 Run `node scripts/test-voyager-overlap.mjs` with the temporary PostGIS test dependencies described above to check partial/full overlap, later-activity exclusion, season changes, and sport exclusions.
 
@@ -41,3 +41,9 @@ Apply `20261207160000_voyager_directional_overlap.sql` after the minimum-overlap
 The analysis first removes roughly meter-scale GPS detail (0.00001 degrees), then groups nearby earlier GPS segments into 16 heading buckets, then builds exclusion buffers for matching headings (up to two buckets apart). This approximates a 45-degree heading tolerance without a segment-by-segment Cartesian comparison. Boundary quantization allows actual heading differences up to approximately 67.5 degrees; opposite headings never match. It measures overlap intervals along the ordered new track, so out-and-back traversals retain separate credit even when their coordinates coincide. Short overlaps are filtered by continuous traveled distance, independent of GPS vertex spacing.
 
 `node scripts/test-voyager-overlap.mjs` covers reversed routes, same-direction repeats, both directions previously traveled, out-and-back credit, crossings, dense vertices, seasons, and saved-credit/preview parity.
+
+## Full-credit precision
+
+Apply `20261207180000_voyager_credit_precision.sql` after the directional migration. Previously, full credit rounded 6.8445 km to 6.845 km before the UI rounded both fields to two decimals, displaying total 6.84 versus made good 6.85. Full credit now retains the source distance precision. Partial credit still rounds to three decimals but cannot exceed the source total; the calculator and preview share the same immutable numeric helper. This adds no spatial-analysis work.
+
+The migration recalculates active eligible Voyager activities and writes only changed credit values. The overlap regression script covers the reported double-rounding case, fractional/zero/very short distances, bounds, and migration replay.

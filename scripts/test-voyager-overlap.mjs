@@ -30,6 +30,7 @@ try {
   await pg.exec(sql('20261207120000_voyager_overlap_preview.sql'));
   await pg.exec(sql('20261207140000_voyager_minimum_overlap.sql'));
   await pg.exec(sql('20261207160000_voyager_directional_overlap.sql'));
+  await pg.exec(sql('20261207180000_voyager_credit_precision.sql'));
   const add = async (sourceId, date, coordinates, sport = 'Walk') => {
     const geometry = JSON.stringify({ type: 'LineString', coordinates });
     return (await pg.query(`insert into project_activities(pfp_type,sport_type,started_at,source_activity_id,
@@ -83,5 +84,30 @@ try {
   assert.equal(Number(await credit(repeated)),0);
   await pg.exec(sql('20261207160000_voyager_directional_overlap.sql'));
   assert.equal(Number((await pg.query('select distance_made_good from project_activities where id=$1',[reverse])).rows[0].distance_made_good),2);
-  console.log('PASS reverse-direction credit, same-direction repeats, out-and-back traversal accounting; street crossings, connected dense repeats, recalculation, preview/calculator parity; partial/full overlap, later-route exclusion, seasonal credit, sport exclusion, missing activity');
+  await pg.exec(sql('20261207180000_voyager_credit_precision.sql'));
+  // Full credit preserves the 6.8445 km source distance rather than first rounding to 6.845.
+  const precise = await add(40,'2026-07-02',[[40,40],[40.01,40]]);
+  await pg.query('update project_activities set corrected_distance=6.8445, distance_made_good=6.845 where id=$1',[precise]);
+  assert.equal(Number(await credit(precise)),6.8445);
+  assert.equal((await preview(precise)).calculatedKilometers,6.8445);
+  const capped = async (total,fraction) => Number((await pg.query('select public.pfp_voyager_credited_km($1,$2) as km',[total,fraction])).rows[0].km);
+  assert.equal(await capped(6.8445,1),6.8445);
+  assert.equal(await capped(6.8444,1),6.8444);
+  assert.equal(await capped(6.8446,0.999999),6.8446);
+  assert.equal(await capped(6.8445,0.5),3.422);
+  assert.equal(await capped(6.8445,1.0000001),6.8445);
+  assert.equal(await capped(6.8445,-0.00001),0);
+  for(const total of [0,0.0004,1.4075,3.5236,6.8445,8.0407]) {
+    for(const fraction of [0,0.5,0.9999,1]) {
+      const amount=await capped(total,fraction);
+      assert.ok(amount>=0 && amount<=total);
+      const fmt=x=>x.toLocaleString('en-US',{maximumFractionDigits:2});
+      assert.ok(Number(fmt(amount).replaceAll(',',''))<=Number(fmt(total).replaceAll(',','')));
+    }
+  }
+  await pg.exec(sql('20261207180000_voyager_credit_precision.sql'));
+  assert.equal(Number((await pg.query('select distance_made_good from project_activities where id=$1',[precise])).rows[0].distance_made_good),6.8445);
+  await pg.exec(sql('20261207180000_voyager_credit_precision.sql'));
+  assert.equal(Number(await credit(precise)),6.8445);
+  console.log('PASS exact full-credit precision, partial-credit bounds, double-rounding display, backfill/replay; reverse-direction credit, same-direction repeats, out-and-back traversal accounting; street crossings, connected dense repeats, recalculation, preview/calculator parity; partial/full overlap, later-route exclusion, seasonal credit, sport exclusion, missing activity');
 } finally { await pg.close(); }
