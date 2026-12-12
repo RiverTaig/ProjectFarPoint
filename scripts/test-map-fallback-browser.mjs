@@ -24,6 +24,7 @@ function App(){return <ResilientMap onReadyChange={v=>window.mapReady=v}
  render2D={onReady=><RasterMap activities={[activity]} positions={positions}
  journeys={[{name:'Far Point Trail',color:'#a6e031',paths:[[[171,-43],[172,-42]]],progressPaths:[[[171,-43],[171.5,-42.5]]]}]}
  viewerLocation={null} locationFocusKey={0} selectedActivityId='walk' focusActivityId='walk' focusActivityKey={1} focusProgressActivityId={null} focusProgressActivityKey={0}
+ extraCredit={{earned:42,transferred:4}} onCreditOpen={()=>window.creditOpened=true}
  onReady={onReady} onSelect={(a,mode)=>window.selected={id:a.id,mode}}/>}/>}
 createRoot(document.getElementById('root')).render(<App/>);`,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,format:'iife',jsx:'automatic',loader:{'.css':'empty'}});
 const css=readFileSync('node_modules/leaflet/dist/leaflet.css','utf8')+readFileSync('src/mapFallback.css','utf8');
@@ -42,7 +43,10 @@ try{
   assert.ok(await page.locator('.leaflet-overlay-pane svg path').count()>0,'Routes must render as SVG, without WebGL');
   assert.equal(await page.locator('.map-fallback-notice').count(),0,'No explanatory panel takes space from the map');
   assert.equal(await page.getByRole('button',{name:'Switch to 3D map'}).textContent(),'3D');
-  const shape=page.locator('.leaflet-overlay-pane path.leaflet-interactive').first();await shape.dispatchEvent('click');
+  const equator=page.locator('.leaflet-overlay-pane path.leaflet-interactive[stroke="#f6b750"]').first();
+  await equator.dispatchEvent('click');
+  assert.equal(await page.evaluate(()=>window.creditOpened),true,'orange equator line opens Extra Credit');
+  const shape=page.locator('.leaflet-overlay-pane path.leaflet-interactive[stroke="#ffdc46"]').first();await shape.dispatchEvent('click');
   assert.equal(await page.evaluate(()=>window.selected.id),'walk');
   await page.getByRole('button',{name:'Zoom in',exact:true}).click();
   await page.getByRole('button',{name:'Switch to 3D map',exact:true}).click();assert.equal(await page.locator('[data-scene]').count(),0);

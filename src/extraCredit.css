@@ -479,6 +479,14 @@
 
 .credit-repeat-swatch { background:#f6b750; }
 .credit-new-swatch { background:#33c6ff; }
+.credit-contribution-filter { display:grid; gap:6px; color:#c8c5bd; font-size:.875rem; }
+.credit-contribution-filter select { width:100%; min-height:44px; padding:8px 12px; border:1px solid #ffffff30; border-radius:6px; background:#080e18; color:#f8f6ef; font:inherit; }
+.credit-contribution-list { max-height:360px; overflow-y:auto; overscroll-behavior:contain; padding-right:8px; margin-top:12px; scrollbar-color:#8d6940 #080e18; }
+.credit-contribution-list .credit-history { margin-top:0; }
+.credit-contribution-pages { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:14px; }
+.credit-contribution-pages>span { color:#c8c5bd; font-size:.8rem; text-align:center; }
+.credit-contribution-pages .credit-button { padding:8px 12px; font-size:.8rem; }
+.credit-contribution-pages button:disabled { cursor:default; }
 .credit-repeat-example p { font-size:.875rem; }
 
 .credit-owner-entries {

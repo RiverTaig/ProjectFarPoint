@@ -8,10 +8,11 @@ import {tmpdir} from 'node:os';
 const require=createRequire(join(tmpdir(),'pfp-browser-test','package.json'));
 const {chromium}=require('playwright');
 const dbStub=`let entries=[{id:'automatic-repeat',kind:'repeat',kilometers:7,occurred_on:'2026-12-01',description:'Imported repeated walk',destination:null,automatic:true}]; export const supabase={
- from(){ const q={select(){return q},order(){return q},async range(){return {data:entries,error:null}}};return q;},
+ from(){ const q={select(){return q},order(){return q},async range(start,end){return {data:entries.slice(start,end+1),error:null}}};return q;},
  async rpc(name,p){window.lastCreditRequest=p;if(name==='pfp_remove_extra_credit') entries=entries.filter(e=>e.id!==p.p_id);
  else entries=[{id:p.p_id,kind:p.p_kind,kilometers:p.p_kilometers,occurred_on:p.p_occurred_on,description:p.p_description,destination:p.p_destination},...entries];return {data:p.p_id,error:null};}
-};`;
+};
+if(location.search.includes('history')) entries=Array.from({length:1005},(_,i)=>({id:'history-'+i,kind:i%2?'treadmill':'repeat',kilometers:1,occurred_on:'2026-12-01',description:i%2?'Treadmill session '+i:'Voyager walk '+i+' - uncredited repeat distance (Voyager)',automatic:i%2===0,destination:null})).concat([{id:'far-point',kind:'repeat',kilometers:3,occurred_on:'2026-12-01',description:'Far Point walk - uncredited repeat distance (Far Point Trail)',automatic:true,destination:null},{id:'opening',kind:'opening',kilometers:10,occurred_on:'2026-12-01',description:'Old reserve',destination:null}]);`;
 const mainSource=readFileSync('src/main.tsx','utf8');
 const journeySummary=mainSource.slice(mainSource.indexOf('type JourneySummaryProps ='),mainSource.indexOf('function CharityPanel()'));
 const {outputFiles}=await build({stdin:{contents:`import React,{StrictMode,useState} from 'react';
@@ -65,7 +66,7 @@ try{
   await page.waitForFunction(()=>document.querySelector('.credit-account-stats>div').innerText==='Available\n-71.907 km');
   await page.getByLabel('Distance',{exact:true}).fill('');
   await page.getByText('Manage recorded entries',{exact:true}).click();
-  assert.equal(await page.locator('.credit-history li').count(),4,'owner can manage manual entries without automatic activity list');
+  assert.equal(await page.locator('.credit-owner-entries .credit-history li').count(),4,'owner can manage manual entries separately from contributions');
   await page.getByText('Manage recorded entries',{exact:true}).click();
   assert.equal(await page.locator('dialog').evaluate(e=>e.scrollWidth<=e.clientWidth),true,'no horizontal overflow in dialog');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no page overflow');
@@ -79,12 +80,30 @@ try{
   await page.getByText('Allocated to Voyager',{exact:true}).waitFor();
   assert.equal(await page.locator('.credit-account-stats>div').count(),6);
   assert.equal(await page.locator('.credit-form').count(),0,'visitors can view totals without owner controls');
-  assert.equal(await page.locator('.credit-history').count(),0,'no activity history for visitors');
+  assert.equal(await page.locator('.credit-contributions').count(),1,'visitors can browse contributions');
   assert.equal(await page.locator('.credit-owner-entries').count(),0,'no owner instructions for visitors');
   await page.getByText('A repeated segment, illustrated',{exact:true}).waitFor();
   assert.equal(await page.locator('.credit-repeat-example svg').count(),2);
   assert.equal(await page.locator('dialog').evaluate(e=>e.scrollWidth<=e.clientWidth),true,'public explanation and diagram fit narrow screens');
   await page.screenshot({path:`artifacts/extra-credit-explanation-${width}.png`,fullPage:true});
+  await page.goto(`http://127.0.0.1:${server.address().port}/?viewer&history`);
+  await page.getByRole('button',{name:'View extra-credit for Voyager'}).click();
+  const history=page.locator('.credit-contributions');
+  assert.equal(await history.getAttribute('open'),null,'contributions start collapsed');
+  await history.locator('summary').click();
+  assert.equal(await history.locator('li').count(),15,'render only a page, even with 1005 contributions');
+  assert.match(await history.innerText(),/1–15 of 1,005/);
+  await history.getByRole('button',{name:'Next',exact:true}).click();
+  assert.match(await history.innerText(),/16–30 of 1,005/);
+  await history.getByRole('button',{name:'Previous',exact:true}).click();
+  await history.getByLabel('Show contributions').selectOption('voyager');
+  assert.match(await history.innerText(),/1–15 of 503/);
+  assert.equal(await history.getByRole('button',{name:'Previous',exact:true}).isDisabled(),true,'filter resets to first page');
+  await history.getByLabel('Show contributions').selectOption('treadmill');
+  assert.match(await history.innerText(),/1–15 of 502/);
+  assert.equal(await history.locator('li').count(),15);
+  assert.equal(await history.locator('.credit-contribution-list').evaluate(el=>el.clientHeight<=360&&el.scrollHeight>el.clientHeight),true,'list scrolls within bounded height');
+  assert.equal(await page.locator('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth),true,'contribution pagination fits narrow screens');
   await page.close();console.log(`PASS: ${width}px - miles, transfer, negative balance and repayment, focus, Escape, no overflow or errors`);
  }
 }finally{await browser.close();server.close();}

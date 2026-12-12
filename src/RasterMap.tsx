@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import './mapFallback.css';
+import { equatorPaths, equatorKilometers } from './creditLedger';
 
 type Position = { longitude: number; latitude: number };
 type Line = { coordinates: number[][] };
@@ -19,6 +20,8 @@ type Props<T extends RasterActivity> = ViewerLocationMapProps & {
   focusProgressActivityId: string | null; focusProgressActivityKey: number;
   onSelect: (activity: T, mode: 'story' | 'progress') => void;
   onReady: (ready: boolean) => void;
+  extraCredit?: { earned: number; transferred: number };
+  onCreditOpen?: () => void;
 };
 const color = (activity: RasterActivity) => activity.pfp_type === 'Far Point Trail' ? '#a6e031' : '#33c6ff';
 function label(text: string) { const span=document.createElement('span');span.textContent=text;return span; }
@@ -73,6 +76,16 @@ export default function RasterMap<T extends RasterActivity>(props: Props<T>) {
     if(!ready||!map.current||!routes.current||!markers.current)return;
     routes.current.clearLayers();markers.current.clearLayers();
     const toLatLng=(paths:number[][][])=>paths.map(path=>path.map(([lon,lat])=>[lat,lon] as L.LatLngTuple));
+    if (props.extraCredit) {
+      L.polyline(toLatLng(equatorPaths(0, equatorKilometers)), {color:'#f6b750',weight:2,opacity:.16,dashArray:'6 8',interactive:false}).addTo(routes.current);
+      for (const [start, end, shade] of [[0, props.extraCredit.transferred, '#8d6940'], [props.extraCredit.transferred, props.extraCredit.earned, '#f6b750']] as const) {
+        const paths = toLatLng(equatorPaths(start, end));
+        if (!paths.length) continue;
+        L.polyline(paths, {color:shade,weight:7}).bindTooltip('Extra Credit').on('click', () => callbacks.current.onCreditOpen?.()).addTo(routes.current);
+        // A transparent stroke gives the narrow progress line a larger touch target.
+        L.polyline(paths, {color:shade,weight:24,opacity:0}).bindTooltip('Extra Credit').on('click', () => callbacks.current.onCreditOpen?.()).addTo(routes.current);
+      }
+    }
     for(const journey of props.journeys){
       L.polyline(toLatLng(journey.paths),{color:journey.color,weight:3,opacity:.4,interactive:false}).addTo(routes.current);
       L.polyline(toLatLng(journey.progressPaths),{color:journey.color,weight:7,opacity:1,interactive:false}).addTo(routes.current);
@@ -91,7 +104,7 @@ export default function RasterMap<T extends RasterActivity>(props: Props<T>) {
           callbacks.current.onSelect(activity,'progress');
         }).addTo(markers.current);
     }
-  },[ready,props.activities,props.journeys,props.positions,props.selectedActivityId]);
+  },[ready,props.activities,props.journeys,props.positions,props.selectedActivityId,props.extraCredit]);
 
   useEffect(()=>{
     if(!ready||!props.focusActivityId||!props.focusActivityKey)return;
