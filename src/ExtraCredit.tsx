@@ -56,6 +56,21 @@ export function ExtraCreditManager({ ledger, owner, onClose }: { ledger: CreditL
   const [message, setMessage] = useState('');
   const [removeId, setRemoveId] = useState<string | null>(null);
   const [showCount, setShowCount] = useState(15);
+  const [contributionPage, setContributionPage] = useState(0);
+  const [contributionFilter, setContributionFilter] = useState('all');
+  const contributions = useMemo(() => entries.filter(entry => {
+    // Automatic repeat descriptions carry the source journey in the public ledger.
+    const voyager = entry.kind === 'repeat' && entry.automatic && entry.description.endsWith('(Voyager)');
+    return Number(entry.kilometers) > 0 && (contributionFilter === 'treadmill' ? entry.kind === 'treadmill'
+      : contributionFilter === 'voyager' ? voyager : entry.kind === 'treadmill' || voyager);
+  }), [entries, contributionFilter]);
+  const contributionPages = Math.max(1, Math.ceil(contributions.length / 15));
+  const currentContributionPage = Math.min(contributionPage, contributionPages - 1);
+  const contributionStart = currentContributionPage * 15;
+  const contributionListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (contributionListRef.current) contributionListRef.current.scrollTop = 0;
+  }, [currentContributionPage, contributionFilter]);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -129,6 +144,31 @@ export function ExtraCreditManager({ ledger, owner, onClose }: { ledger: CreditL
       <p>The reserve supports sections of Voyager or the Far Point Trail where the activity was kayaking, rafting, skiing, or cycling. Each kilometer allocated to a journey uses one kilometer of Extra Credit. Allocations may exceed the current reserve; future earnings repay the deficit. The balance is earned distance minus allocations. A negative balance is an advance that future treadmill distance or other earned credit will repay.</p>
       <p className='credit-map-note'><span className='credit-map-swatch' />The equatorial progress trail starts on the equator at 0 degrees longitude and grows eastward with earned distance. Muted amber marks credit already transferred; bright amber marks what’s available. One lap is 40,075 km.</p>
       </details>
+      {ready && <details className='credit-contributions credit-explanation'>
+        <summary>Extra Credit contributions</summary>
+        <p className='credit-form-help'>Voyager activities that earned repeat credit and logged treadmill sessions, newest first. Distances show only the Extra Credit earned. Opening balances, transfers, and Far Point Trail repeats are not listed here.</p>
+        <label className='credit-contribution-filter'>Show contributions
+          <select value={contributionFilter} onChange={event => { setContributionFilter(event.target.value); setContributionPage(0); }}>
+            <option value='all'>Voyager & treadmill</option><option value='voyager'>Voyager activities</option><option value='treadmill'>Treadmill sessions</option>
+          </select>
+        </label>
+        {contributions.length ? <>
+          <div ref={contributionListRef} className='credit-contribution-list' tabIndex={0} role='region' aria-label='Extra Credit contribution list'>
+            <ol className='credit-history' start={contributionStart + 1}>
+              {contributions.slice(contributionStart, contributionStart + 15).map(entry => <li key={entry.id}>
+                <div><span className='credit-history-kind'>{entry.kind === 'treadmill' ? 'Treadmill' : 'Voyager · repeated distance'}</span><span className='credit-positive'>+{kmLabel(Number(entry.kilometers))}</span></div>
+                <p>{entry.kind === 'repeat' ? entry.description.replace(/ - uncredited repeat distance \(Voyager\)$/, '') : entry.description}</p>
+                <div className='credit-history-meta'><time dateTime={entry.occurred_on}>{new Date(`${entry.occurred_on}T12:00:00`).toLocaleDateString(undefined, { year:'numeric', month:'short', day:'numeric' })}</time></div>
+              </li>)}
+            </ol>
+          </div>
+          <nav className='credit-contribution-pages' aria-label='Contribution pages'>
+            <button type='button' className='credit-button' disabled={currentContributionPage === 0} onClick={() => setContributionPage(currentContributionPage - 1)}>Previous</button>
+            <span role='status'>{contributionStart + 1}–{Math.min(contributionStart + 15, contributions.length)} of {contributions.length.toLocaleString()}</span>
+            <button type='button' className='credit-button' disabled={currentContributionPage + 1 >= contributionPages} onClick={() => setContributionPage(currentContributionPage + 1)}>Next</button>
+          </nav>
+        </> : <p className='credit-empty'>No {contributionFilter === 'all' ? 'Voyager or treadmill contributions' : contributionFilter === 'voyager' ? 'Voyager contributions' : 'treadmill sessions'} recorded yet.</p>}
+      </details>}
       {!ready && <div className='credit-status'><p>{status}</p><button className='credit-button' onClick={() => void refresh()}>Retry</button></div>}
       {owner && ready && <form className='credit-form' onSubmit={save} onChange={() => { setRequestId(crypto.randomUUID()); setMessage(''); }}>
         <h3>Record distance</h3>

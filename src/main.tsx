@@ -1627,6 +1627,7 @@ type GlobeViewProps = {
   focusProgressActivityKey: number;
   journeyProgress: JourneyProgressSummary;
   extraCredit: { earned: number; transferred: number };
+  onCreditOpen: () => void;
   onMapActivitiesSelect: (activities: SelectedProjectActivity[], mode: ActivityPanelMode) => void;
   onGlobeReadyChange: (isReady: boolean) => void;
 };
@@ -1656,6 +1657,7 @@ function GlobeSceneView({
   focusProgressActivityKey,
   journeyProgress,
   extraCredit,
+  onCreditOpen,
   onGlobeReadyChange,
   onMapActivitiesSelect,
   onUnavailable,
@@ -2307,10 +2309,12 @@ function GlobeSceneView({
       symbol: { type: 'simple-line', color: [246, 183, 80, 0.16], width: 1.5, style: 'dash' },
     });
     const earnedEquator = new Graphic({
+      attributes: { isExtraCredit: true },
       geometry: { type: 'polyline', paths: equatorPaths(extraCreditRef.current.transferred, extraCreditRef.current.earned), spatialReference: { wkid: 4326 } },
       symbol: { type: 'simple-line', color: extraCreditColor, width: 6 },
     });
     const usedEquator = new Graphic({
+      attributes: { isExtraCredit: true },
       geometry: { type: 'polyline', paths: equatorPaths(0, extraCreditRef.current.transferred), spatialReference: { wkid: 4326 } },
       symbol: { type: 'simple-line', color: [141, 105, 64, 0.9], width: 5 },
     });
@@ -2779,19 +2783,16 @@ function GlobeSceneView({
     let clickSequence = 0;
     const clickHandle = view.on('click', async (event) => {
       const sequence = ++clickSequence;
-      if (
-        !importedActivitiesLayer &&
-        progressMarkerLayer.graphics.length === 0
-      ) {
-        return;
-      }
-
       const hitTest = await view.hitTest(event, {
         include: importedActivitiesLayer
-          ? [progressMarkerLayer, importedActivitiesLayer]
-          : progressMarkerLayer,
+          ? [progressMarkerLayer, importedActivitiesLayer, equatorLayer]
+          : [progressMarkerLayer, equatorLayer],
       });
       if (isDestroyed || sequence !== clickSequence) return;
+      if (hitTest.results.some(result => 'graphic' in result && result.graphic.attributes?.isExtraCredit)) {
+        onCreditOpen();
+        return;
+      }
       const activitiesAtPoint = (progress: boolean) => uniqueActivitiesAtPoint(
         hitTest.results.flatMap(result => {
           const graphic = 'graphic' in result ? result.graphic : null;
@@ -2923,7 +2924,7 @@ function GlobeSceneView({
       view.destroy();
       farPointTrailUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [onGlobeReadyChange, onMapActivitiesSelect, onUnavailable]);
+  }, [onGlobeReadyChange, onMapActivitiesSelect, onUnavailable, onCreditOpen]);
 
   return (
     <div
@@ -5194,6 +5195,30 @@ function ProgressStory({
   );
 }
 
+function OverallJourneyProgress({ progress, activityCount, loaded }: {
+  progress: JourneyProgressSummary;
+  activityCount: number;
+  loaded: boolean | null;
+}) {
+  const kilometers = progress.Voyager + progress['Far Point Trail'];
+  const percent = kilometers / earthCircumferenceKilometers * 100;
+  return (
+    <div className='overall-progress' aria-label='Total Voyager and Far Point Trail progress'>
+      {loaded ? <>
+        <p className='overall-progress-totals'>
+          <span><strong>{activityCount.toLocaleString()}</strong> {activityCount === 1 ? 'activity' : 'activities'}</span>
+          <span className='overall-progress-separator' aria-hidden='true'>·</span>
+          <span><strong>{kilometers.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong> km</span>
+        </p>
+        <p className='overall-progress-earth'><strong>{percent.toFixed(2)}%</strong> around the Earth</p>
+        <span className='overall-progress-track' aria-hidden='true'>
+          <span style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
+        </span>
+      </> : <p className='overall-progress-earth'>{loaded === null ? 'Journey totals unavailable' : 'Loading journey progress…'}</p>}
+    </div>
+  );
+}
+
 type JourneySummaryProps = {
   progress: JourneyProgressSummary;
   creditLedger: CreditLedger;
@@ -5876,6 +5901,7 @@ function App() {
   const cycleFocus = useRef<'previous' | 'next' | null>(null);
   const editedActivities = useRef(new globalThis.Map<string, SelectedProjectActivity>());
   const [creditOpen, setCreditOpen] = useState(false);
+  const handleCreditOpen = useCallback(() => setCreditOpen(true), []);
   const mobileShellRef = useRef<HTMLElement | null>(null);
   const isDraggingMapControl = useRef(false);
   const mapControlStart = useRef({ x: 0, y: 0 });
@@ -5901,6 +5927,7 @@ function App() {
   const [allProjectActivities, setAllProjectActivities] = useState<
     ProjectActivity[]
   >([]);
+  const [progressActivitiesLoaded, setProgressActivitiesLoaded] = useState<boolean | null>(false);
   const [selectedActivityAnimationKey, setSelectedActivityAnimationKey] =
     useState(0);
   const [mobileMode, setMobileMode] = useState<MobileMode>('project');
@@ -5983,6 +6010,7 @@ function App() {
 
     if (!supabase) {
       setAllProjectActivities([]);
+      setProgressActivitiesLoaded(null);
       return;
     }
 
@@ -6013,10 +6041,12 @@ function App() {
       if (error) {
         console.error('Could not load progress activities.', error);
         setAllProjectActivities([]);
+        setProgressActivitiesLoaded(null);
         return;
       }
 
       setAllProjectActivities((data ?? []) as ProjectActivity[]);
+      setProgressActivitiesLoaded(true);
     }
 
     loadProgressActivities();
@@ -6290,6 +6320,7 @@ function App() {
           <div className='brand-title'>
             <p className='mobile-brand-title'>Project Far Point</p>
             <p className='brand-tagline'>New Zealand to Spain x 2</p>
+            <OverallJourneyProgress progress={journeyProgress} activityCount={allProjectActivities.filter(activity => activity.pfp_type === 'Voyager' || activity.pfp_type === 'Far Point Trail').length} loaded={progressActivitiesLoaded} />
           </div>
         </div>
         <div className='mobile-nav-account'>
@@ -6350,6 +6381,7 @@ function App() {
             <div className='brand-title'>
               <h1 id='welcome-title'>Project Far Point</h1>
               <p className='brand-tagline'>New Zealand to Spain x 2</p>
+              <OverallJourneyProgress progress={journeyProgress} activityCount={allProjectActivities.filter(activity => activity.pfp_type === 'Voyager' || activity.pfp_type === 'Far Point Trail').length} loaded={progressActivitiesLoaded} />
             </div>
           </div>
           <AuthPanel session={session} />
@@ -6494,6 +6526,7 @@ function App() {
             focusProgressActivityKey={mapProgressFocusActivityKey}
             journeyProgress={journeyProgress}
             extraCredit={creditLedger.summary}
+            onCreditOpen={handleCreditOpen}
             onMapActivitiesSelect={handleMapActivitiesSelect}
             onGlobeReadyChange={handleGlobeReadyChange}
           />
