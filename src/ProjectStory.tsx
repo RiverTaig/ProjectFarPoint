@@ -35,10 +35,10 @@ export default function ProjectStory() {
     <section className='project-story-panel' role='tabpanel' id={`${prefix}-overview-panel`} aria-labelledby={`${prefix}-overview-tab`} hidden={active !== 'overview'} tabIndex={0}>
       <h2>OVERVIEW</h2>
       <p>
-        Project Far Point is a geo-blog documenting my multi-year
+        Welcome readers! My name is River Madsen. Project Far Point is a geo-blog documenting my 
         retirement-dream of walking a cumulative
         distance equal to the circumference of the Earth: 40,076
-        kilometers (24,902 miles). Over that time, thousands of
+        kilometers (24,902 miles). Over what will likely be a dozen years, thousands of
         excursions will become the real-world steps for two
         imagined journeys -{' '}
         <strong className='journey-voyager'>Voyager</strong> and the
@@ -46,12 +46,12 @@ export default function ProjectStory() {
           {' '}
           Far Point Trail
         </strong>. The <i>virtual</i> paths for Voyager and the Far
-        Point Trail start in the Southern Alps of New Zealand midway
-        along the 3000 km Te Araroa Trail; from that point, two great
+        Point Trail act as Earth-scale progress bars and start in the Southern Alps of New Zealand midway
+        along the 3000 km Te Araroa Trail.  From that singular point, two great
         semi-circles traveling in exact opposite directions wrap
-        completely around Earth to the FAR POINT of the planet in Spain.
-        The virtual paths reunite after 20,038 kilometers each near the end of the famed
-        Camino de Santiago route at the exact antipode of the Te Araroa
+         around Earth to the FAR POINT of the planet in Spain.
+        The paths reunite after 20,038 kilometers each along the route of the famed
+        Camino de Santiago pilgrimage at the exact antipode of the Te Araroa
         Trail in New Zealand.
       </p>
 
@@ -61,10 +61,10 @@ export default function ProjectStory() {
         billion kilometers from Earth, Voyager 1 is the most distant
         human-made object and the first to explore interstellar space.
         The real-world goal for Project Far Point's Voyager is to live
-        up to its namesake - to go far and boldly explore. Voyager will
+        up to its namesake - to go far and boldly explore. The intention is for Voyager to
         visit all 50 US states, 12 Canadian provinces and territories,
         24 countries, and 100 state and national parks located
-        throughout the world. With each new adventure, Voyager's
+        throughout the world. With each new adventure, Voyager's blue 
         progress path will grow on the globe, bringing it closer to its
         destination and creating a tapestry of stories, photos, and
         videos along the way.

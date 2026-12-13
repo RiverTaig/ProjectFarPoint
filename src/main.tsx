@@ -34,6 +34,8 @@ import { ExtraCreditLink, ExtraCreditManager, useCreditLedger, type CreditLedger
 import { equatorPaths, equatorKilometers, extraCreditColor, type CreditEntry } from './creditLedger';
 import './styles.css';
 import { siteVersion } from './siteVersion';
+import SiteUpdateNotice from './SiteUpdateNotice';
+import ActivityVideo from './ActivityVideo';
 import ProjectStory from './ProjectStory';
 import { useViewerLocation, type ViewerLocationMapProps } from './useViewerLocation';
 import { attachViewerLocation } from './viewerLocation3D';
@@ -186,77 +188,9 @@ type ProgressPosition = {
 
 type JourneyProgressSummary = Record<ProgressPath, number>;
 
-type NearbyPlaceLookup =
-  | { status: 'idle' | 'loading' }
-  | { status: 'ready'; label: string }
-  | { status: 'error' };
-
-type ArcgisReverseGeocodeResponse = {
-  address?: {
-    Match_addr?: string;
-    City?: string;
-    Subregion?: string;
-    Region?: string;
-    CntryName?: string;
-    CountryCode?: string;
-  };
-  location?: {
-    x?: number;
-    y?: number;
-  };
-  error?: {
-    message?: string;
-  };
-};
-
-type ArcgisAddressCandidate = {
-  address?: string;
-  location?: {
-    x?: number;
-    y?: number;
-  };
-  attributes?: {
-    PlaceName?: string;
-    City?: string;
-    Region?: string;
-    CntryName?: string;
-    CountryCode?: string;
-  };
-};
-
-type ArcgisAddressCandidatesResponse = {
-  candidates?: ArcgisAddressCandidate[];
-  error?: {
-    message?: string;
-  };
-};
-
-type ArcgisWorldCityFeature = {
-  attributes?: {
-    CITY_NAME?: string;
-    CNTRY_NAME?: string;
-    POP?: number;
-  };
-  geometry?: {
-    x?: number;
-    y?: number;
-  };
-};
-
-type ArcgisWorldCitiesResponse = {
-  features?: ArcgisWorldCityFeature[];
-  error?: {
-    message?: string;
-  };
-};
-
 const projectActivityBaseSelectColumns =
   'id,name,sport_type,started_at,created_at,pfp_type,trail_name,city,state,province,country,continent,corrected_distance,distance_made_good,strava_type,strava_url,text_description,geometry_simplified_medium';
 const projectActivitySelectColumns = `${projectActivityBaseSelectColumns},progress_story`;
-const arcgisWorldGeocodeServiceUrl =
-  'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer';
-const arcgisWorldCitiesLayerUrl =
-  'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Cities/FeatureServer/0';
 
 const voyagerStart: LatLon = {
   latitude: -42.905573,
@@ -1034,386 +968,10 @@ function formatKilometers(value: number | string | null) {
   })} km`;
 }
 
-function formatCoordinate(
-  value: number,
-  directionA: string,
-  directionB: string,
-) {
-  const direction = value >= 0 ? directionA : directionB;
-
-  return `${Math.abs(value).toFixed(5)}° ${direction}`;
-}
-
-function formatLatLon(position: LatLon) {
-  return `${formatCoordinate(position.latitude, 'N', 'S')} / ${formatCoordinate(
-    position.longitude,
-    'E',
-    'W',
-  )}`;
-}
-
 function formatPercent(value: number) {
   return `${value.toLocaleString(undefined, {
     maximumFractionDigits: 2,
   })}%`;
-}
-
-function getGreatCircleDistanceKilometers(from: LatLon, to: LatLon) {
-  const fromVector = toVector(from);
-  const toPointVector = toVector(to);
-  const clampedDot = Math.min(1, Math.max(-1, dot(fromVector, toPointVector)));
-  const earthRadiusKilometers = earthCircumferenceKilometers / (2 * Math.PI);
-
-  return Math.acos(clampedDot) * earthRadiusKilometers;
-}
-
-function getBearingDegrees(from: LatLon, to: LatLon) {
-  const fromLatitude = degreesToRadians(from.latitude);
-  const toLatitude = degreesToRadians(to.latitude);
-  const longitudeDelta = degreesToRadians(to.longitude - from.longitude);
-  const y = Math.sin(longitudeDelta) * Math.cos(toLatitude);
-  const x =
-    Math.cos(fromLatitude) * Math.sin(toLatitude) -
-    Math.sin(fromLatitude) * Math.cos(toLatitude) * Math.cos(longitudeDelta);
-
-  return (radiansToDegrees(Math.atan2(y, x)) + 360) % 360;
-}
-
-function getCompassDirection(from: LatLon, to: LatLon) {
-  const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-  const index =
-    Math.round(getBearingDegrees(from, to) / 45) % directions.length;
-
-  return directions[index];
-}
-
-function cleanCountryName(value: string) {
-  return value
-    .replace(/^Kingdom of\s+/i, '')
-    .replace(/^Republic of\s+/i, '')
-    .replace(/^The\s+/i, '')
-    .replace(/\s+Republic$/i, '')
-    .replace(/\s+Kingdom$/i, '')
-    .trim();
-}
-
-function formatNearbyPlaceLabel(
-  searchPosition: LatLon,
-  placePosition: LatLon,
-  city: string,
-  country: string,
-) {
-  const distanceKilometers = getGreatCircleDistanceKilometers(
-    searchPosition,
-    placePosition,
-  );
-  const distanceLabel = formatKilometers(distanceKilometers) ?? '0 km';
-  const direction = getCompassDirection(placePosition, searchPosition);
-
-  return `${distanceLabel} ${direction} of ${city}, ${cleanCountryName(country)}`;
-}
-
-function getCandidatePlace(
-  position: LatLon,
-  candidate: ArcgisAddressCandidate,
-) {
-  const attributes = candidate.attributes;
-  const country = attributes?.CntryName || attributes?.CountryCode;
-  const placeName =
-    attributes?.PlaceName || attributes?.City || candidate.address;
-  const longitude = candidate.location?.x;
-  const latitude = candidate.location?.y;
-
-  if (
-    !placeName ||
-    !country ||
-    cleanCountryName(placeName) === cleanCountryName(country) ||
-    typeof longitude !== 'number' ||
-    typeof latitude !== 'number' ||
-    !Number.isFinite(longitude) ||
-    !Number.isFinite(latitude)
-  ) {
-    return null;
-  }
-
-  const placePosition = {
-    latitude,
-    longitude,
-  };
-
-  return {
-    distanceKilometers: getGreatCircleDistanceKilometers(
-      position,
-      placePosition,
-    ),
-    label: formatNearbyPlaceLabel(position, placePosition, placeName, country),
-  };
-}
-
-function getWorldCityPlace(position: LatLon, feature: ArcgisWorldCityFeature) {
-  const city = feature.attributes?.CITY_NAME;
-  const country = feature.attributes?.CNTRY_NAME;
-  const longitude = feature.geometry?.x;
-  const latitude = feature.geometry?.y;
-
-  if (
-    !city ||
-    !country ||
-    typeof longitude !== 'number' ||
-    typeof latitude !== 'number' ||
-    !Number.isFinite(longitude) ||
-    !Number.isFinite(latitude)
-  ) {
-    return null;
-  }
-
-  const placePosition = {
-    latitude,
-    longitude,
-  };
-
-  return {
-    distanceKilometers: getGreatCircleDistanceKilometers(
-      position,
-      placePosition,
-    ),
-    label: formatNearbyPlaceLabel(position, placePosition, city, country),
-  };
-}
-
-function getLongitudeRanges(centerLongitude: number, radiusDegrees: number) {
-  if (radiusDegrees >= 180) {
-    return [[-180, 180]];
-  }
-
-  const minimumLongitude = centerLongitude - radiusDegrees;
-  const maximumLongitude = centerLongitude + radiusDegrees;
-
-  if (minimumLongitude < -180) {
-    return [
-      [minimumLongitude + 360, 180],
-      [-180, maximumLongitude],
-    ];
-  }
-
-  if (maximumLongitude > 180) {
-    return [
-      [minimumLongitude, 180],
-      [-180, maximumLongitude - 360],
-    ];
-  }
-
-  return [[minimumLongitude, maximumLongitude]];
-}
-
-async function queryWorldCityCandidates(
-  position: LatLon,
-  radiusKilometers: number,
-  signal: AbortSignal,
-) {
-  const latitudeRadiusDegrees = Math.min(90, radiusKilometers / 111.32);
-  const latitudeCosine = Math.cos(degreesToRadians(position.latitude));
-  const longitudeRadiusDegrees =
-    Math.abs(latitudeCosine) < 0.08
-      ? 180
-      : Math.min(180, radiusKilometers / (111.32 * Math.abs(latitudeCosine)));
-  const minimumLatitude = Math.max(
-    -90,
-    position.latitude - latitudeRadiusDegrees,
-  );
-  const maximumLatitude = Math.min(
-    90,
-    position.latitude + latitudeRadiusDegrees,
-  );
-  const longitudeRanges = getLongitudeRanges(
-    position.longitude,
-    longitudeRadiusDegrees,
-  );
-  const features = await Promise.all(
-    longitudeRanges.map(async ([minimumLongitude, maximumLongitude]) => {
-      const params = new URLSearchParams({
-        f: 'json',
-        geometry: [
-          minimumLongitude,
-          minimumLatitude,
-          maximumLongitude,
-          maximumLatitude,
-        ].join(','),
-        geometryType: 'esriGeometryEnvelope',
-        inSR: '4326',
-        outFields: 'CITY_NAME,CNTRY_NAME,POP',
-        outSR: '4326',
-        resultRecordCount: '2000',
-        returnGeometry: 'true',
-        spatialRel: 'esriSpatialRelIntersects',
-        where: '1=1',
-      });
-      const response = await fetch(
-        `${arcgisWorldCitiesLayerUrl}/query?${params.toString()}`,
-        { signal },
-      );
-
-      if (!response.ok) {
-        throw new Error('Could not lookup world cities.');
-      }
-
-      const data = (await response.json()) as ArcgisWorldCitiesResponse;
-
-      if (data.error) {
-        throw new Error(data.error.message ?? 'Could not lookup world cities.');
-      }
-
-      return data.features ?? [];
-    }),
-  );
-
-  return features.flat();
-}
-
-async function lookupNearbyCity(position: LatLon, signal: AbortSignal) {
-  const params = new URLSearchParams({
-    f: 'json',
-    category: 'City',
-    langCode: 'en',
-    location: `${position.longitude},${position.latitude}`,
-    maxLocations: '12',
-    outFields: 'PlaceName,City,Region,CntryName,CountryCode',
-  });
-  const response = await fetch(
-    `${arcgisWorldGeocodeServiceUrl}/findAddressCandidates?${params.toString()}`,
-    { signal },
-  );
-
-  if (!response.ok) {
-    throw new Error('Could not lookup nearby place.');
-  }
-
-  const data = (await response.json()) as ArcgisAddressCandidatesResponse;
-
-  if (data.error) {
-    throw new Error(data.error.message ?? 'Could not lookup nearby place.');
-  }
-
-  const candidatePlaces = (data.candidates ?? [])
-    .map((candidate) => getCandidatePlace(position, candidate))
-    .filter((place): place is { distanceKilometers: number; label: string } =>
-      Boolean(place),
-    )
-    .sort((left, right) => left.distanceKilometers - right.distanceKilometers);
-
-  if (!candidatePlaces.length) {
-    throw new Error('Could not lookup nearby city.');
-  }
-
-  return candidatePlaces[0].label;
-}
-
-async function lookupNearestWorldCity(position: LatLon, signal: AbortSignal) {
-  const searchRadiiKilometers = [
-    100,
-    250,
-    500,
-    1000,
-    2000,
-    4000,
-    8000,
-    12000,
-    halfJourneyKilometers,
-  ];
-
-  for (const radiusKilometers of searchRadiiKilometers) {
-    const candidatePlaces = (
-      await queryWorldCityCandidates(position, radiusKilometers, signal)
-    )
-      .map((feature) => getWorldCityPlace(position, feature))
-      .filter((place): place is { distanceKilometers: number; label: string } =>
-        Boolean(place),
-      )
-      .sort(
-        (left, right) => left.distanceKilometers - right.distanceKilometers,
-      );
-
-    if (candidatePlaces.length) {
-      return candidatePlaces[0].label;
-    }
-  }
-
-  throw new Error('Could not lookup nearest world city.');
-}
-
-async function reverseLookupNearbyPlace(position: LatLon, signal: AbortSignal) {
-  const params = new URLSearchParams({
-    f: 'json',
-    langCode: 'en',
-    location: `${position.longitude},${position.latitude}`,
-    outSR: '4326',
-  });
-  const response = await fetch(
-    `${arcgisWorldGeocodeServiceUrl}/reverseGeocode?${params.toString()}`,
-    { signal },
-  );
-
-  if (!response.ok) {
-    throw new Error('Could not lookup nearby place.');
-  }
-
-  const data = (await response.json()) as ArcgisReverseGeocodeResponse;
-
-  if (data.error) {
-    throw new Error(data.error.message ?? 'Could not lookup nearby place.');
-  }
-
-  const address = data.address;
-  const location = data.location;
-  const city =
-    address?.City ||
-    address?.Subregion ||
-    address?.Region ||
-    address?.Match_addr;
-  const country = address?.CntryName || address?.CountryCode;
-  const longitude = location?.x;
-  const latitude = location?.y;
-
-  if (
-    !city ||
-    !country ||
-    typeof longitude !== 'number' ||
-    typeof latitude !== 'number' ||
-    !Number.isFinite(longitude) ||
-    !Number.isFinite(latitude)
-  ) {
-    throw new Error('Could not lookup nearby place.');
-  }
-
-  return formatNearbyPlaceLabel(
-    position,
-    {
-      latitude,
-      longitude,
-    },
-    city,
-    country,
-  );
-}
-
-async function lookupNearbyPlace(position: LatLon, signal: AbortSignal) {
-  try {
-    return await lookupNearbyCity(position, signal);
-  } catch (error) {
-    if (signal.aborted) {
-      throw error;
-    }
-  }
-
-  try {
-    return await reverseLookupNearbyPlace(position, signal);
-  } catch (error) {
-    if (signal.aborted) {
-      throw error;
-    }
-
-    return lookupNearestWorldCity(position, signal);
-  }
 }
 
 function formatActivityDateTime(value: string | null) {
@@ -1495,6 +1053,8 @@ function getYouTubeEmbedUrl(rawUrl: string) {
     const embedUrl = new URL(
       `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}`,
     );
+    embedUrl.searchParams.set('fs', '1');
+    embedUrl.searchParams.set('controls', '1');
     const playlistId = parsedUrl.searchParams.get('list');
     const startTime =
       parsedUrl.searchParams.get('t') ?? parsedUrl.searchParams.get('start');
@@ -4448,22 +4008,11 @@ function renderActivityParagraph(
       }
 
       renderedShortcode = (
-        <figure
-          className='route-story-video'
+        <ActivityVideo
           key={`video-${paragraphIndex}-${matchIndex}`}
-        >
-          <div className='route-story-video-frame'>
-            <iframe
-              src={embedUrl}
-              referrerPolicy='strict-origin-when-cross-origin'
-              title={caption || 'Activity video'}
-              allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
-              allowFullScreen
-              loading='lazy'
-            />
-          </div>
-          {caption && <figcaption>{caption}</figcaption>}
-        </figure>
+          embedUrl={embedUrl}
+          caption={caption}
+        />
       );
     }
 
@@ -4624,11 +4173,11 @@ function ActivityStory({
           <button
             className='route-story-map-link route-story-progress-link activity-compact-action'
             type='button'
-            aria-label='Progress Position'
-            title='Progress Position'
+            aria-label='Zoom to Progress'
+            title='Zoom to Progress'
             onClick={() => onFocusProgressPosition(activity.id)}
           >
-            <ActivityActionContent icon='progress' label='Progress Position' />
+            <ActivityActionContent icon='progress' label='Zoom to Progress' />
           </button>
         )}
         {activity.strava_url && (
@@ -4655,524 +4204,6 @@ function ActivityStory({
           ),
         )}
       </div>
-      {activeImage && (
-        <ImageLightbox label={activeImage.caption || activeImage.name} onClose={() => setActiveImage(null)}>
-          <figure
-            className='route-story-lightbox-figure'
-            onClick={(event) => event.stopPropagation()}
-          >
-            <img
-              src={activeImageUrl}
-              alt={
-                activeImage.alt_text || activeImage.caption || activeImage.name
-              }
-            />
-            {activeImage.caption && (
-              <figcaption>{activeImage.caption}</figcaption>
-            )}
-          </figure>
-        </ImageLightbox>
-      )}
-    </article>
-  );
-}
-
-type ProgressStoryProps = {
-  activity: SelectedProjectActivity;
-  progressPosition: ProgressPosition | null;
-  session: Session | null;
-  onBack: () => void;
-  onFocusActivity: (activityId: string) => void;
-  onFocusProgressPosition: (activityId: string) => void;
-  onProgressStorySaved: (activity: SelectedProjectActivity) => void;
-  isArriving?: boolean;
-  activityNavigation?: ReactNode;
-};
-
-function ProgressStory({
-  activity,
-  progressPosition,
-  session,
-  onBack,
-  onFocusActivity,
-  onFocusProgressPosition,
-  onProgressStorySaved,
-  isArriving = false,
-  activityNavigation,
-}: ProgressStoryProps) {
-  const { activityImages, reloadActivityImages } = useProjectActivityImages(
-    activity.id,
-  );
-  const [nearbyPlaceLookup, setNearbyPlaceLookup] = useState<NearbyPlaceLookup>(
-    {
-      status: 'idle',
-    },
-  );
-  const [activeImage, setActiveImage] = useState<ProjectActivityImage | null>(
-    null,
-  );
-  const [draftStory, setDraftStory] = useState(activity.progress_story ?? '');
-  const [isEditingStory, setIsEditingStory] = useState(false);
-  const [isGeneratingStory, setIsGeneratingStory] = useState(false);
-  const [isSavingStory, setIsSavingStory] = useState(false);
-  const [storyStatus, setStoryStatus] = useState('');
-  const [storyError, setStoryError] = useState('');
-  const [uploadName, setUploadName] = useState('');
-  const [uploadCaption, setUploadCaption] = useState('');
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
-  const [isUploadingImage, setIsUploadingImage] = useState(false);
-  const [imageUploadStatus, setImageUploadStatus] = useState('');
-  const [imageUploadError, setImageUploadError] = useState('');
-  const progressDistance = progressPosition?.progressKilometers ?? null;
-  const position = progressPosition?.position ?? null;
-  const isOwner = isProjectOwner(session);
-  const savedStory = activity.progress_story?.trim() ?? '';
-  const displayedStory = isEditingStory ? draftStory.trim() : savedStory;
-  const storyParagraphs = displayedStory
-    ? displayedStory.split(/\n{2,}/).map((paragraph) => paragraph.trim())
-    : [];
-  const activeImageUrl = activeImage
-    ? getActivityImagePublicUrl(activeImage)
-    : '';
-  const openActivityImage = useCallback((image: ProjectActivityImage) => {
-    setActiveImage(image);
-  }, []);
-  const progressDistanceLabel =
-    progressDistance === null
-      ? 'Calculating...'
-      : formatKilometers(progressDistance);
-  const percentCompleteLabel =
-    progressDistance === null
-      ? 'Calculating...'
-      : formatPercent((progressDistance / halfJourneyKilometers) * 100);
-  const correctedDistance = formatKilometers(activity.corrected_distance);
-  const distanceMadeGood = formatKilometers(activity.distance_made_good);
-  const activityDateTime = formatActivityDateTime(activity.started_at);
-  const activityRouteClass =
-    activity.pfp_type === 'Far Point Trail'
-      ? 'journey-far-point'
-      : 'journey-voyager';
-  const nearbyPlaceLabel =
-    nearbyPlaceLookup.status === 'ready'
-      ? nearbyPlaceLookup.label
-      : nearbyPlaceLookup.status === 'loading'
-        ? 'looking up nearest city...'
-        : nearbyPlaceLookup.status === 'error'
-          ? 'nearest city unavailable'
-          : 'nearest city pending';
-
-  useEffect(() => {
-    setDraftStory(activity.progress_story ?? '');
-    setIsEditingStory(false);
-    setStoryStatus('');
-    setStoryError('');
-  }, [activity.id, activity.progress_story]);
-
-  useEffect(() => {
-    if (!position) {
-      setNearbyPlaceLookup({ status: 'idle' });
-      return;
-    }
-
-    const abortController = new AbortController();
-
-    setNearbyPlaceLookup({ status: 'loading' });
-    lookupNearbyPlace(position, abortController.signal)
-      .then((label) => {
-        setNearbyPlaceLookup({ status: 'ready', label });
-      })
-      .catch((error) => {
-        if (abortController.signal.aborted) {
-          return;
-        }
-
-        console.error('Could not lookup nearby progress place.', error);
-        setNearbyPlaceLookup({ status: 'error' });
-      });
-
-    return () => {
-      abortController.abort();
-    };
-  }, [position?.latitude, position?.longitude]);
-
-  async function handleGenerateProgressStory() {
-    setStoryStatus('');
-    setStoryError('');
-
-    if (!isOwner) {
-      setStoryError(
-        'Only the Project Far Point owner can generate progress stories.',
-      );
-      return;
-    }
-
-    if (!supabase) {
-      setStoryError('Supabase is not configured.');
-      return;
-    }
-
-    if (!position || progressDistance === null) {
-      setStoryError('The progress position is still being calculated.');
-      return;
-    }
-
-    setIsGeneratingStory(true);
-
-    try {
-      const { data, error: functionError } = await supabase.functions.invoke(
-        'generate-progress-story',
-        {
-          body: {
-            activityId: activity.id,
-            latitude: position.latitude,
-            longitude: position.longitude,
-            progressKilometers: progressDistance,
-            percentComplete: (progressDistance / halfJourneyKilometers) * 100,
-            nearbyPlace:
-              nearbyPlaceLookup.status === 'ready'
-                ? nearbyPlaceLookup.label
-                : null,
-          },
-        },
-      );
-
-      if (functionError) {
-        throw new Error(
-          await getFunctionErrorMessage(
-            functionError,
-            'Could not generate progress story.',
-          ),
-        );
-      }
-
-      if (!data?.story || typeof data.story !== 'string') {
-        throw new Error('The generated story was not returned.');
-      }
-
-      setDraftStory(data.story.trim());
-      setIsEditingStory(true);
-      setStoryStatus('Generated a draft. Review and save when it feels right.');
-    } catch (generateError) {
-      setStoryError(
-        generateError instanceof Error
-          ? generateError.message
-          : 'Could not generate progress story.',
-      );
-    } finally {
-      setIsGeneratingStory(false);
-    }
-  }
-
-  async function handleSaveProgressStory() {
-    setStoryStatus('');
-    setStoryError('');
-
-    if (!isOwner) {
-      setStoryError(
-        'Only the Project Far Point owner can save progress stories.',
-      );
-      return;
-    }
-
-    if (!supabase) {
-      setStoryError('Supabase is not configured.');
-      return;
-    }
-
-    setIsSavingStory(true);
-
-    try {
-      const nextStory = draftStory.trim() || null;
-      const { data, error } = await supabase
-        .from('project_activities')
-        .update({
-          progress_story: nextStory,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', activity.id)
-        .select(projectActivitySelectColumns)
-        .single();
-
-      if (error) {
-        throw error;
-      }
-
-      onProgressStorySaved(data as SelectedProjectActivity);
-      setIsEditingStory(false);
-      setStoryStatus(
-        nextStory ? 'Progress story saved.' : 'Progress story cleared.',
-      );
-    } catch (saveError) {
-      setStoryError(
-        saveError instanceof Error
-          ? saveError.message
-          : 'Could not save progress story.',
-      );
-    } finally {
-      setIsSavingStory(false);
-    }
-  }
-
-  async function handleUploadProgressImage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setImageUploadStatus('');
-    setImageUploadError('');
-
-    if (!isOwner) {
-      setImageUploadError(
-        'Only the Project Far Point owner can upload images.',
-      );
-      return;
-    }
-
-    if (!supabase) {
-      setImageUploadError('Supabase is not configured.');
-      return;
-    }
-
-    const name = uploadName.trim();
-
-    if (!name || !uploadFile) {
-      setImageUploadError('Choose an image file and give it a shortcode name.');
-      return;
-    }
-
-    if (!imageNamePattern.test(name)) {
-      setImageUploadError(
-        'Image names must start with a letter or number and can only use letters, numbers, hyphens, and underscores.',
-      );
-      return;
-    }
-
-    setIsUploadingImage(true);
-
-    try {
-      const extension = getImageFileExtension(uploadFile);
-      const storagePath = `${activity.id}/${name}.${extension}`;
-      const { error: uploadError } = await supabase.storage
-        .from('project-activity-images')
-        .upload(storagePath, uploadFile, {
-          cacheControl: '31536000',
-          contentType: uploadFile.type || undefined,
-          upsert: true,
-        });
-
-      if (uploadError) {
-        throw uploadError;
-      }
-
-      const caption = uploadCaption.trim();
-      const { error: imageError } = await supabase
-        .from('project_activity_images')
-        .upsert(
-          {
-            activity_id: activity.id,
-            name,
-            storage_bucket: 'project-activity-images',
-            storage_path: storagePath,
-            caption: caption || null,
-            alt_text: caption || name,
-            sort_order: activityImages.length,
-            content_type: uploadFile.type || null,
-            size_bytes: uploadFile.size,
-          },
-          {
-            onConflict: 'activity_id,name',
-          },
-        );
-
-      if (imageError) {
-        throw imageError;
-      }
-
-      setUploadName('');
-      setUploadCaption('');
-      setUploadFile(null);
-      reloadActivityImages();
-      setImageUploadStatus(
-        `Uploaded ${name}. Use {Image name="${name}"} in the story.`,
-      );
-    } catch (uploadError) {
-      setImageUploadError(
-        uploadError instanceof Error
-          ? uploadError.message
-          : 'Could not upload image.',
-      );
-    } finally {
-      setIsUploadingImage(false);
-    }
-  }
-
-  return (
-    <article
-      className={`route-story progress-story${isArriving ? ' route-story-arriving' : ''}`}
-    >
-      <div className='activity-category-row'>
-      <p className={`eyebrow route-story-category ${activityRouteClass}`}>
-        {activity.pfp_type ?? 'Project Far Point Route'}<span className='activity-category-context'> Progress</span>
-        <VoyagerSeasonIcon activity={activity} />
-      </p>
-      {activityNavigation}
-      </div>
-      <h2>{activity.trail_name || activity.name}</h2>
-      <div className='route-story-meta' aria-label='Progress actions'>
-        <button
-          className='route-story-back'
-          type='button'
-          onClick={onBack}
-          aria-label='Back to Project Far Point'
-        >
-          <svg aria-hidden='true' viewBox='0 0 24 24' focusable='false'>
-            <path d='M3 10.8 12 3l9 7.8' />
-            <path d='M5.5 9.2V21h13V9.2' />
-            <path d='M9.5 21v-6.2h5V21' />
-          </svg>
-        </button>
-        {activityDateTime && <span>{activityDateTime}</span>}
-        {correctedDistance && <span>Distance: {correctedDistance}</span>}
-        {distanceMadeGood && <span>Made good: {distanceMadeGood}</span>}
-        <button
-          className='route-story-map-link activity-compact-action'
-          type='button'
-          aria-label='Zoom to Activity'
-          title='Zoom to Activity'
-          onClick={() => onFocusActivity(activity.id)}
-        >
-          <ActivityActionContent icon='zoom' label='Zoom to Activity' />
-        </button>
-        <button
-          className='route-story-map-link route-story-progress-link activity-compact-action'
-          type='button'
-          aria-label='Zoom to Progress'
-          title='Zoom to Progress'
-          onClick={() => onFocusProgressPosition(activity.id)}
-        >
-          <ActivityActionContent icon='progress' label='Zoom to Progress' />
-        </button>
-      </div>
-      <dl className='progress-story-facts'>
-        <div>
-          <dt>Position</dt>
-          <dd>
-            {position ? formatLatLon(position) : 'Calculating...'} -{' '}
-            {nearbyPlaceLabel}
-          </dd>
-        </div>
-        <div>
-          <dt>Distance from Start</dt>
-          <dd>{progressDistanceLabel}</dd>
-        </div>
-        <div>
-          <dt>Percent Complete</dt>
-          <dd>{percentCompleteLabel}</dd>
-        </div>
-      </dl>
-      <div className='progress-story-placeholder'>
-        {storyParagraphs.length > 0 ? (
-          <div className='route-story-copy'>
-            {storyParagraphs.flatMap<ReactNode>((paragraph, index) =>
-              renderActivityParagraph(
-                paragraph,
-                index,
-                activityImages,
-                openActivityImage,
-              ),
-            )}
-          </div>
-        ) : (
-          <p>Progress reflections will appear here.</p>
-        )}
-      </div>
-      {isOwner && (
-        <section
-          className='progress-story-editor'
-          aria-label='Progress story editor'
-        >
-          <div className='progress-story-editor-actions'>
-            <button
-              className='route-story-map-link'
-              type='button'
-              onClick={handleGenerateProgressStory}
-              disabled={isGeneratingStory || !position}
-            >
-              {isGeneratingStory ? 'Generating...' : 'Generate Story'}
-            </button>
-            <button
-              className='route-story-map-link'
-              type='button'
-              onClick={() => setIsEditingStory((currentValue) => !currentValue)}
-            >
-              {isEditingStory ? 'Close Editor' : 'Edit Story'}
-            </button>
-            {isEditingStory && (
-              <button
-                className='route-story-map-link'
-                type='button'
-                onClick={handleSaveProgressStory}
-                disabled={isSavingStory}
-              >
-                {isSavingStory ? 'Saving...' : 'Save Story'}
-              </button>
-            )}
-          </div>
-          {isEditingStory && (
-            <textarea
-              className='progress-story-draft'
-              value={draftStory}
-              onChange={(event) => setDraftStory(event.target.value)}
-              aria-label='Progress story draft'
-            />
-          )}
-          {storyStatus && <p className='activity-status'>{storyStatus}</p>}
-          {storyError && <p className='activity-error'>{storyError}</p>}
-          <form
-            className='progress-image-upload'
-            onSubmit={handleUploadProgressImage}
-          >
-            <label>
-              Image name
-              <input
-                type='text'
-                value={uploadName}
-                onChange={(event) => setUploadName(event.target.value)}
-                placeholder='e.g. ocean_current'
-              />
-            </label>
-            <label>
-              Caption
-              <input
-                type='text'
-                value={uploadCaption}
-                onChange={(event) => setUploadCaption(event.target.value)}
-                placeholder='Optional caption'
-              />
-            </label>
-            <label>
-              Image file
-              <input
-                type='file'
-                accept='image/jpeg,image/png,image/webp,image/gif'
-                onChange={(event) =>
-                  setUploadFile(event.target.files?.[0] ?? null)
-                }
-              />
-            </label>
-            <button
-              className='route-story-map-link'
-              type='submit'
-              disabled={isUploadingImage}
-            >
-              {isUploadingImage ? 'Uploading...' : 'Upload Image'}
-            </button>
-          </form>
-          {imageUploadStatus && (
-            <p className='activity-status'>{imageUploadStatus}</p>
-          )}
-          {imageUploadError && (
-            <p className='activity-error'>{imageUploadError}</p>
-          )}
-        </section>
-      )}
       {activeImage && (
         <ImageLightbox label={activeImage.caption || activeImage.name} onClose={() => setActiveImage(null)}>
           <figure
@@ -5897,7 +4928,7 @@ function App() {
   const session = useSupabaseSession();
   const creditLedger = useCreditLedger();
   const [activityRevision, setActivityRevision] = useState(0);
-  const [activitiesAtClick, setActivitiesAtClick] = useState<{ activities: SelectedProjectActivity[]; mode: ActivityPanelMode } | null>(null);
+  const [activitiesAtClick, setActivitiesAtClick] = useState<{ activities: SelectedProjectActivity[] } | null>(null);
   const cycleFocus = useRef<'previous' | 'next' | null>(null);
   const editedActivities = useRef(new globalThis.Map<string, SelectedProjectActivity>());
   const [creditOpen, setCreditOpen] = useState(false);
@@ -5922,8 +4953,6 @@ function App() {
   );
   const [selectedActivity, setSelectedActivity] =
     useState<SelectedProjectActivity | null>(null);
-  const [activityPanelMode, setActivityPanelMode] =
-    useState<ActivityPanelMode>('story');
   const [allProjectActivities, setAllProjectActivities] = useState<
     ProjectActivity[]
   >([]);
@@ -5965,7 +4994,6 @@ function App() {
   }, [
     selectedActivity?.id,
     selectedActivityAnimationKey,
-    activityPanelMode,
     mobileMode,
     desktopContentTab,
     resetContentScroll,
@@ -6001,10 +5029,6 @@ function App() {
     journeyProgress,
     allProjectActivities.length > 0 || creditLedger.entries.length > 0,
   );
-  const selectedProgressPosition = selectedActivity
-    ? (progressPositionsByActivityId.get(selectedActivity.id) ?? null)
-    : null;
-
   useEffect(() => {
     let isCancelled = false;
 
@@ -6188,31 +5212,17 @@ function App() {
       setActivitiesAtClick(null);
       cycleFocus.current = null;
       setSelectedActivity(editedActivities.current.get(activity.id) ?? activity);
-      setActivityPanelMode('story');
       setSelectedActivityAnimationKey((currentKey) => currentKey + 1);
       setMobileMode('project');
       setDesktopContentTab('story');
     },
     [],
   );
-  const handleProgressActivitySelect = useCallback(
-    (activity: SelectedProjectActivity) => {
-      setActivitiesAtClick(null);
-      cycleFocus.current = null;
-      setSelectedActivity(editedActivities.current.get(activity.id) ?? activity);
-      setActivityPanelMode('progress');
-      setSelectedActivityAnimationKey((currentKey) => currentKey + 1);
-      setMobileMode('project');
-      setDesktopContentTab('story');
-    },
-    [],
-  );
-  const handleMapActivitiesSelect = useCallback((activities: SelectedProjectActivity[], mode: ActivityPanelMode) => {
+  const handleMapActivitiesSelect = useCallback((activities: SelectedProjectActivity[]) => {
     if (!activities.length) { setActivitiesAtClick(null); cycleFocus.current = null; return; }
-    if (mode === 'progress') handleProgressActivitySelect(activities[0]);
-    else handleActivitySelect(activities[0]);
-    setActivitiesAtClick(activities.length > 1 ? { activities, mode } : null);
-  }, [handleActivitySelect, handleProgressActivitySelect]);
+    handleActivitySelect(activities[0]);
+    setActivitiesAtClick(activities.length > 1 ? { activities } : null);
+  }, [handleActivitySelect]);
   const clickActivityIndex = activitiesAtClick?.activities.findIndex(activity => activity.id === selectedActivity?.id) ?? -1;
   const activityNavigation = activitiesAtClick && clickActivityIndex >= 0 ? <ActivityOverlapNavigator
     index={clickActivityIndex} count={activitiesAtClick.activities.length} restoreFocus={cycleFocus}
@@ -6220,7 +5230,6 @@ function App() {
       const index = cycleActivityIndex(clickActivityIndex, direction, activitiesAtClick.activities.length);
       const activity = activitiesAtClick.activities[index];
       setSelectedActivity(editedActivities.current.get(activity.id) ?? activity);
-      setActivityPanelMode(activitiesAtClick.mode);
     }}
   /> : null;
   const handleSearchActivitySelect = useCallback(
@@ -6238,12 +5247,10 @@ function App() {
     setMapFocusActivityKey((currentKey) => currentKey + 1);
   }, [recentActivity, handleActivitySelect]);
   const handleActivityFocus = useCallback((activityId: string) => {
-    setActivityPanelMode('story');
     setMapFocusActivityId(activityId);
     setMapFocusActivityKey((currentKey) => currentKey + 1);
   }, []);
   const handleProgressPositionFocus = useCallback((activityId: string) => {
-    setActivityPanelMode('progress');
     setMapProgressFocusActivityId(activityId);
     setMapProgressFocusActivityKey((currentKey) => currentKey + 1);
   }, []);
@@ -6251,9 +5258,8 @@ function App() {
     setSelectedActivity(null);
     setActivitiesAtClick(null);
     cycleFocus.current = null;
-    setActivityPanelMode('story');
   }, []);
-  const handleProgressStorySaved = useCallback(
+  const handleActivitySaved = useCallback(
     (activity: SelectedProjectActivity) => {
       editedActivities.current.set(activity.id, activity);
       setActivityRevision(value => value + 1);
@@ -6436,26 +5442,13 @@ function App() {
         <article
           className={`intro${desktopContentTab === 'search' ? ' intro-hidden-desktop' : ''}`}
         >
-          {selectedActivity && activityPanelMode === 'progress' ? (
-            <ProgressStory
-              key={`${selectedActivity.id}-${selectedActivityAnimationKey}-progress`}
-              activity={selectedActivity}
-              activityNavigation={activityNavigation}
-              progressPosition={selectedProgressPosition}
-              session={session}
-              onBack={handleBackToIntro}
-              onFocusActivity={handleActivityFocus}
-              onFocusProgressPosition={handleProgressPositionFocus}
-              onProgressStorySaved={handleProgressStorySaved}
-              isArriving
-            />
-          ) : selectedActivity ? (
+          {selectedActivity ? (
             <ActivityStory
               key={`${selectedActivity.id}-${selectedActivityAnimationKey}-story`}
               activity={selectedActivity}
               activityNavigation={activityNavigation}
               session={session}
-              onActivitySaved={handleProgressStorySaved}
+              onActivitySaved={handleActivitySaved}
               onBack={handleBackToIntro}
               onFocusActivity={handleActivityFocus}
               onFocusProgressPosition={handleProgressPositionFocus}
@@ -6555,6 +5548,7 @@ function App() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <SiteUpdateNotice />
     {window.location.pathname.replace(/\/$/, '') === '/offline' ? (
       <OfflinePreview />
     ) : (

@@ -1,0 +1,8 @@
+.activity-video-controls { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px 16px; padding:8px 0; color:#cbd4dd; font-size:.875rem; }
+.activity-video-controls button { display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:8px 14px; border:1px solid #9be4ff40; border-radius:8px; color:#9be4ff; background:#0c1420; font:inherit; font-weight:650; cursor:pointer; }
+.activity-video-controls button:hover { background:#172535; }
+.activity-video-controls button:focus-visible { outline:2px solid #9be4ff; outline-offset:3px; }
+.activity-video-controls svg { width:18px; height:18px; }
+.activity-video-player:fullscreen { display:flex; flex-direction:column; width:100%; height:100%; background:#000; }
+.activity-video-player:fullscreen .route-story-video-frame { flex:1; min-height:0; aspect-ratio:auto; width:100%; border:0; border-radius:0; }
+.activity-video-player:fullscreen .activity-video-controls { flex:none; padding:8px 16px; }
