@@ -48,6 +48,9 @@ try{
   assert.equal(await page.evaluate(()=>window.creditOpened),true,'orange equator line opens Extra Credit');
   const shape=page.locator('.leaflet-overlay-pane path.leaflet-interactive[stroke="#ffdc46"]').first();await shape.dispatchEvent('click');
   assert.equal(await page.evaluate(()=>window.selected.id),'walk');
+  const marker=page.locator('.leaflet-overlay-pane path.leaflet-interactive[fill="#fff"]').first();
+  await marker.dispatchEvent('click');
+  assert.deepEqual(await page.evaluate(()=>window.selected),{id:'walk',mode:'progress'},'progress marker selects its source activity');
   await page.getByRole('button',{name:'Zoom in',exact:true}).click();
   await page.getByRole('button',{name:'Switch to 3D map',exact:true}).click();assert.equal(await page.locator('[data-scene]').count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'No mobile overflow');

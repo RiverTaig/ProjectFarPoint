@@ -30,7 +30,7 @@ const context = {
     hitTest() { return resolver ? new Promise(resolve=>resolver(resolve)) : Promise.resolve({results}); },
     goTo() { cameraMoves++;return Promise.resolve(); },
   },
-  importedActivitiesLayer: {}, progressMarkerLayer: {graphics:{length:1}},
+  importedActivitiesLayer: {}, progressMarkerLayer: {graphics:{length:1}}, equatorLayer: {}, onCreditOpen() {},
   isDestroyed:false, uniqueActivitiesAtPoint,
   focusedProgressLayer:{removeAll(){}},
   selectedProgressGraphic:{current:null}, selectedActivityGraphic:{current:null},

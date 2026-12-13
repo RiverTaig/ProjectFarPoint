@@ -10,7 +10,9 @@ const functions=['parseYouTubeStartSeconds','getYouTubeEmbedUrl','splitTrailingU
 const constants=['videoShortcodeOrYouTubeUrlPattern','quotedAttributePattern','trailingUrlPunctuationPattern'];
 const code=source.statements.filter(node=>ts.isFunctionDeclaration(node)&&functions.includes(node.name?.text)||ts.isVariableStatement(node)&&node.declarationList.declarations.some(d=>constants.includes(d.name.getText(source)))).map(node=>node.getText(source)).join('\n');
 const context=vm.createContext({React,URL,useState:React.useState,useEffect:React.useEffect,useRef:React.useRef,getActivityImagePublicUrl:image=>'https://example.test/'+image.name+'.jpg'});
-vm.runInContext(ts.transpileModule(code,{compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,module:ts.ModuleKind.None}}).outputText,context);
+const videoSource=ts.createSourceFile('ActivityVideo.tsx',readFileSync(new URL('../src/ActivityVideo.tsx',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+const videoComponent=videoSource.statements.find(node=>ts.isFunctionDeclaration(node)).getText(videoSource).replace('export default ', '');
+vm.runInContext(ts.transpileModule(videoComponent+'\n'+code,{compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,module:ts.ModuleKind.None}}).outputText,context);
 const images=[{id:'one',name:'Mom',caption:'Mom'},{id:'two',name:'view',caption:'The view'}];
 const render=(text)=>renderToStaticMarkup(React.createElement(React.Fragment,null,...context.renderActivityParagraph(text,0,images,()=>{})));
 test('single images accept straight, smart, and mixed double quotes with optional spacing',()=>{

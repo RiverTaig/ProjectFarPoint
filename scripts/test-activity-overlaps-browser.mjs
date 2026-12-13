@@ -15,7 +15,7 @@ import ActivityOverlapNavigator from './src/ActivityOverlapNavigator';import{cyc
 const activities=['Prescott','Afternoon walk','A longer activity title that should wrap gracefully on a narrow screen','Wilshire Park'].map((name,index)=>({id:String(index),name}));
 function Test(){
  const[selectedActivity,setSelectedActivity]=useState(null);const[activitiesAtClick,setActivitiesAtClick]=useState(null);
- const[activityPanelMode,setActivityPanelMode]=useState('story');const[selectedActivityAnimationKey,setSelectedActivityAnimationKey]=useState(0);
+ const[selectedActivityAnimationKey,setSelectedActivityAnimationKey]=useState(0);
  const cycleFocus=useRef(null);const editedActivities=useRef(new Map());const setMobileMode=()=>{};const setDesktopContentTab=()=>{};
  ${handlers}
  return <main style={{maxWidth:1000,margin:'30px auto',padding:16}}>
