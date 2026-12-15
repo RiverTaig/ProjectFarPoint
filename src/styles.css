@@ -14,6 +14,10 @@
   box-sizing: border-box;
 }
 
+figcaption {
+  font-style: italic;
+}
+
 html,
 body,
 #root {
@@ -2581,3 +2585,31 @@ h1 {
 
 .project-story-panel { display: grid; gap: 1.08rem; }
 .project-story-panel[hidden] { display: none; }
+
+.overview-introduction { display:flow-root; }
+.author-photo img { border:1px solid #9be4ff40; border-radius:12px; }
+.overview-portrait {
+  float:right;
+  width:clamp(140px, 14vw, 180px);
+  margin:0 0 16px 24px;
+}
+.overview-portrait img {
+  display:block;
+  width:100%;
+  height:auto;
+  border:1px solid #9be4ff40;
+  border-radius:12px;
+  box-shadow:0 12px 28px #0005;
+}
+.overview-portrait figcaption {
+  margin-top:8px;
+  color:#b9cbd4;
+  font-size:.8rem;
+  text-align:center;
+}
+@media (max-width:560px) {
+  .overview-portrait { float:none; width:min(220px, 75%); margin:0 auto 20px; }
+}
+@media (min-width:981px) {
+  .overview-portrait { width:clamp(210px, 21vw, 270px); }
+}

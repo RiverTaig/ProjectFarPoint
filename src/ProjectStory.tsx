@@ -34,6 +34,12 @@ export default function ProjectStory() {
     </div>
     <section className='project-story-panel' role='tabpanel' id={`${prefix}-overview-panel`} aria-labelledby={`${prefix}-overview-tab`} hidden={active !== 'overview'} tabIndex={0}>
       <h2>OVERVIEW</h2>
+      <div className='overview-introduction'>
+      <figure className='overview-portrait'>
+        <img src={`${import.meta.env.BASE_URL}RiverMadsen.jpg`} width={1246} height={1513}
+          alt='River Madsen hiking beside a turquoise alpine lake and snow-covered mountains' />
+        <figcaption>River Madsen</figcaption>
+      </figure>
       <p>
         Welcome readers! My name is River Madsen. Project Far Point is a geo-blog documenting my 
         retirement-dream of walking a cumulative
@@ -54,6 +60,7 @@ export default function ProjectStory() {
         Camino de Santiago pilgrimage at the exact antipode of the Te Araroa
         Trail in New Zealand.
       </p>
+      </div>
 
       <p>
         <strong className='journey-voyager'>Voyager</strong> is named
@@ -187,19 +194,24 @@ export default function ProjectStory() {
     <section className='project-story-panel' role='tabpanel' id={`${prefix}-author-panel`} aria-labelledby={`${prefix}-author-tab`} hidden={active !== 'author'} tabIndex={0}>
       <h2>ABOUT THE AUTHOR</h2>
       <p>I’m River Madsen—a walker, map enthusiast, recently retired web developer, and someone who thinks being alive on this particular planet is a pretty extraordinary opportunity.</p>
-      <p>I’m 58 and live in Portland, Oregon, with my husband, Ken, and our three dogs: Opus, Beckham, and Kokomo. In 2028, we’re planning to move to Calgary, Alberta, along with my parents. Canada already feels familiar, especially the mountains of Alberta and British Columbia. I’ve walked the Great Divide Trail four times, and somewhere along the way it became a place I think of as home.</p>
+      <p>I’m 58 and live in Portland, Oregon, with my husband, Ken, and our three dogs: Opus, Beckham, and Kokomo. In 2028, we’re planning to move to Calgary, Alberta, along with my parents. Canada already feels familiar, especially the mountains of Alberta and British Columbia. I’ve walked the Great Divide Trail during multiple summers. Somewhere along the way it became a place I think of as home.</p>
+      <figure className='route-story-image author-photo'>
+        <img src={`${import.meta.env.BASE_URL}RiverAndKen.png`} width={1448} height={1086}
+          alt='River and Ken together on a snowy mountain above the clouds' loading='lazy' />
+        <figcaption>River and Ken</figcaption>
+      </figure>
       <p>My fascination with long walks began when I was very young. My parents brought home a National Geographic book about hiking the Pacific Crest Trail, and I was captivated. The idea that someone could walk through an entire landscape, day after day, stayed with me.</p>
-      <p>Over the years, alongside a full-time working life, I found opportunities to do just that. I walked the Pacific Crest Trail in the 1980s and ’90s, before GPS made knowing where you were quite so convenient. After moving to Colorado, I explored the Colorado Trail and the Colorado section of the Continental Divide Trail, and climbed the state’s 54 fourteen-thousand-foot peaks.</p>
+      <p>Over the years, alongside a full-time working life, I found opportunities to do just that. I walked the Pacific Crest Trail in the 1980s and ’90s, before GPS made knowing where you were quite so convenient. After moving to Colorado, I explored the Colorado Trail and the Continental Divide Trail, and climbed the state’s 54 fourteen-thousand-foot peaks.</p>
       <p>Those experiences matter to me, but what I remember most isn’t a list of accomplishments. It’s the feeling of being somewhere completely, with the next stretch of trail—or sometimes no trail at all—waiting ahead.</p>
       <p>One particularly memorable adventure began on Google Earth. In 2017, I spent several days sketching a roughly 100-kilometer cross-country route from Lake Louise to Saskatchewan River Crossing. On a screen, drawing a line is easy. On the ground, my line involved cliffs, glaciers, river crossings, and plenty of unanswered questions.</p>
       <p>Somehow, I persuaded my friend Dustin Lynx, author of the Great Divide Trail guidebook, to come along. Walking that imagined route became an extraordinary week and one of the highlights of my life. There was something deeply satisfying about discovering, step by step, what a line on a map actually meant.</p>
       <p>Project Far Point grew from that same combination of imagination and walking, although its immediate predecessor was a slightly peculiar goal: walking the diameter of Earth.</p>
-      <p>Between 2024 and 2026, I accumulated roughly 7,926 miles, much of it on ordinary walks around Portland. Having metaphorically walked through the planet, going around it seemed like a reasonable next idea. Naturally, that would take about 3.14159 times as much walking.</p>
-      <p>The Overview explains how that became Voyager and the Far Point Trail. For me, though, this is a retirement journal: a reason to keep moving, explore unfamiliar places, revisit beloved ones, and pay attention along the way.</p>
+      <p>Between 2024 and 2026, I accumulated roughly 7,926 miles on foot, much of it on ordinary walks around Portland. Having metaphorically walked <i>through</i> the planet, going <i>around</i> it seemed like a reasonable next idea. I could almost hear my old high school math teacher saying, that would take about 3.14159 times as much walking.</p>
+     
       <p>Not every walk offers mountain scenery. Sometimes movement itself is enough. Sometimes it’s finding a new way to photograph something familiar—a flower from behind, looking outward into the world. I like having a goal, but these days the satisfaction of working toward it is mostly my own.</p>
       <p>I’m also learning that enjoying a walk doesn’t require squeezing every possible kilometer out of the day. I still love a challenge, but I’m happy to slow down, take photographs, and give my body a reasonable chance of carrying me through the next adventure.</p>
-      <p>Fortunately, Ken loves walking too. Our first date was a fourteen-mile walk along a bike trail. We just kept talking and talking. We still are.</p>
-      <p>Ken is still busy with his career, so he can’t join every expedition. Eventually, we’d love to travel with a trailer, giving him and the dogs a way to join the tamer portions of my absurd wanderings. Opus, our Labrador, already has a Great Divide Trail hike to his name. Beckham is our Yorkshire terrier, and Kokomo is named for a beautiful pass on the Colorado CDT—not the Beach Boys song.</p>
+      <p>Fortunately, Ken loves walking too. Our first date was a fourteen-mile walk along a bike trail. We just kept talking and walking. We still are.</p>
+      <p>Ken is still busy with his career, so he can’t join every expedition. Eventually, we’d love to travel with a trailer, giving him and the dogs a way to join the tamer portions of my absurd wanderings. Opus, our Labrador, already has a Great Divide Trail hike to her name. Beckham is our Yorkshire terrier, and Kokomo is named for a beautiful pass on the Colorado CDT—not the Beach Boys song.</p>
       <p>I’m fairly introverted, but I’m always glad when a conversation becomes part of a walk. A chance meeting on the GDT once turned into a month of hiking with a young walker from the UK. I hope this project brings more of those unexpected friendships.</p>
       <p>And River? I chose that name while on the Great Divide Trail. It felt comfortable then, and it still does.</p>
       <p>I want to wander through the world like a river runs across the earth.</p>

@@ -109,5 +109,18 @@ try {
   assert.equal(Number((await pg.query('select distance_made_good from project_activities where id=$1',[precise])).rows[0].distance_made_good),6.8445);
   await pg.exec(sql('20261207180000_voyager_credit_precision.sql'));
   assert.equal(Number(await credit(precise)),6.8445);
+  const priorPreviews = (await pg.query('select id,public.pfp_voyager_overlap_preview(id) as preview,distance_made_good from project_activities order by id')).rows;
+  // Simulate the production spheroid failure in the optional geography prefilter.
+  // Buffered intersections must still identify repeats without that distance call.
+  await pg.exec(`create function public.st_dwithin(extensions.geography,extensions.geography,double precision)
+    returns boolean language plpgsql as $$begin raise exception 'lwgeom_distance_spheroid returned negative!'; end;$$;`);
+  await install('20261207160000_voyager_directional_overlap.sql','pfp_voyager_overlap_analysis');
+  await assert.rejects(preview(partial), /lwgeom_distance_spheroid/);
+  await pg.exec(sql('20261213210000_voyager_overlap_preview_distance_guard.sql'));
+  const fixedPreviews = (await pg.query('select id,public.pfp_voyager_overlap_preview(id) as preview,distance_made_good from project_activities order by id')).rows;
+  assert.deepEqual(fixedPreviews, priorPreviews, 'previews and saved credits survive a failing geography-distance prefilter');
+  await pg.exec(sql('20261213210000_voyager_overlap_preview_distance_guard.sql'));
+  assert.equal((await preview(partial)).calculatedKilometers,result.calculatedKilometers);
+  console.log('PASS: spheroid-error regression, unchanged overlap geometry and credited kilometers, migration replay');
   console.log('PASS exact full-credit precision, partial-credit bounds, double-rounding display, backfill/replay; reverse-direction credit, same-direction repeats, out-and-back traversal accounting; street crossings, connected dense repeats, recalculation, preview/calculator parity; partial/full overlap, later-route exclusion, seasonal credit, sport exclusion, missing activity');
 } finally { await pg.close(); }

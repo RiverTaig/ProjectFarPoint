@@ -1131,12 +1131,36 @@ function setBasemapLabelsVisible(map: Map, isVisible: boolean) {
   });
 }
 
-async function playOpeningGlobeAnimation(view: SceneView, isCancelled: () => boolean) {
+function getRecentActivityCenter(activities: ProjectActivity[]): LatLon | null {
+  let latest: ProjectActivity | undefined;
+  let points: number[][] = [];
+  for (const activity of activities) {
+    const coordinates = (activity.geometry_simplified_medium ?? activity.geometry_geojson)?.coordinates
+      .filter(([lon, lat]) => Number.isFinite(lon) && Number.isFinite(lat) && Math.abs(lon) <= 180 && Math.abs(lat) <= 90) ?? [];
+    if (!coordinates.length) continue;
+    if (!latest || (Date.parse(activity.created_at ?? '') || 0) > (Date.parse(latest.created_at ?? '') || 0)) {
+      latest = activity;
+      points = coordinates;
+    }
+  }
+  if (!points.length) return null;
+  const origin = points[0][0];
+  let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+  for (const [lon, lat] of points) {
+    // Keep a route crossing the date line centered near 180 degrees.
+    const longitude = origin + normalizeLongitude(lon - origin);
+    west = Math.min(west, longitude); east = Math.max(east, longitude);
+    south = Math.min(south, lat); north = Math.max(north, lat);
+  }
+  return { longitude: normalizeLongitude((west + east) / 2), latitude: (south + north) / 2 };
+}
+
+async function playOpeningGlobeAnimation(view: SceneView, isCancelled: () => boolean, center: LatLon) {
   if (isCancelled()) return;
   const finalCamera = new Camera({
     position: {
-      longitude: -3.7,
-      latitude: 39.8,
+      longitude: center.longitude,
+      latitude: center.latitude,
       z: 6500000,
     },
     heading: 0,
@@ -1148,35 +1172,49 @@ async function playOpeningGlobeAnimation(view: SceneView, isCancelled: () => boo
     return;
   }
 
-  const cameraStops = [
-    new Camera({
-      position: {
-        longitude: -58,
-        latitude: 18,
-        z: 23000000,
-      },
-      heading: 0,
-      tilt: 0,
-    }),
-    new Camera({
-      position: {
-        longitude: -12,
-        latitude: 33,
-        z: 12500000,
-      },
-      heading: 0,
-      tilt: 0,
-    }),
-    finalCamera,
-  ];
+  const start = view.camera.position;
+  const startLongitude = start.longitude ?? 174;
+  const startLatitude = start.latitude ?? -41;
+  const startAltitude = start.z ?? 28000000;
+  // Unwrap longitude westward so the journey crosses Asia rather than the Pacific.
+  const longitudeDelta = -(((startLongitude - center.longitude) % 360 + 360) % 360);
+  const northward = Math.min(1, Math.abs(longitudeDelta) / 150);
+  const latitudeControl1 = startLatitude + (center.latitude - startLatitude) / 3;
+  const latitudeControl2 = startLatitude + 2 * (center.latitude - startLatitude) / 3;
+  const control1 = latitudeControl1 + (65 - latitudeControl1) * northward;
+  const control2 = latitudeControl2 + (60 - latitudeControl2) * northward;
+  const smooth = (value: number) => value * value * value * (10 + value * (-15 + 6 * value));
 
-  for (const camera of cameraStops) {
-    if (isCancelled()) return;
-    await view.goTo(camera, {
-      duration: 4200,
-      easing: 'ease-in-out',
-    });
-  }
+  // One animation clock and a continuous curve: no waypoint transitions or pauses.
+  await new Promise<void>(resolve => {
+    let previousFrame: number | undefined;
+    let elapsedMilliseconds = 0;
+    const frame = (now: number) => {
+      if (isCancelled() || view.interacting) { resolve(); return; }
+      // A backgrounded tab or a stalled frame should resume without a camera jump.
+      elapsedMilliseconds += previousFrame === undefined ? 0 : Math.max(0, Math.min(64, now - previousFrame));
+      previousFrame = now;
+      const elapsed = Math.min(1, elapsedMilliseconds / 16000);
+      const t = smooth(elapsed);
+      const remaining = 1 - t;
+      const longitude = startLongitude + longitudeDelta * t;
+      const latitude = remaining ** 3 * startLatitude + 3 * remaining ** 2 * t * control1
+        + 3 * remaining * t ** 2 * control2 + t ** 3 * center.latitude;
+      const zoom = smooth(Math.max(0, Math.min(1, (t - 0.45) / 0.55)));
+      view.camera = new Camera({
+        position: {
+          longitude: ((longitude + 180) % 360 + 360) % 360 - 180,
+          latitude,
+          z: startAltitude + (6500000 - startAltitude) * zoom,
+        },
+        heading: 0,
+        tilt: 0,
+      });
+      if (elapsed < 1) window.requestAnimationFrame(frame);
+      else resolve();
+    };
+    window.requestAnimationFrame(frame);
+  });
 }
 
 type GlobeViewProps = {
@@ -2149,6 +2187,7 @@ function GlobeSceneView({
       return activityGraphic;
     }
 
+    let activityGraphicsLoaded: Promise<void> = Promise.resolve();
     if (supabase) {
       async function loadProjectActivityGraphics() {
         if (!supabase) {
@@ -2197,7 +2236,9 @@ function GlobeSceneView({
         updateProgressLayerVisibility();
       }
 
-      loadProjectActivityGraphics();
+      activityGraphicsLoaded = loadProjectActivityGraphics().catch(error => {
+        console.error('Could not load opening activity.', error);
+      });
     }
 
     let view: SceneView;
@@ -2208,8 +2249,8 @@ function GlobeSceneView({
         viewingMode: 'global',
         camera: {
           position: {
-            longitude: -113.95,
-            latitude: 51.05,
+            longitude: 174,
+            latitude: -41,
             z: 28000000,
           },
           heading: 0,
@@ -2260,15 +2301,17 @@ function GlobeSceneView({
       setIsGlobeReady(true);
       onGlobeReadyChange(true);
 
-      openingAnimationTimeout = window.setTimeout(() => {
+      openingAnimationTimeout = window.setTimeout(async () => {
+        await activityGraphicsLoaded;
         if (isDestroyed || openingAnimationCancelled.current) {
           return;
         }
 
-        playOpeningGlobeAnimation(view, () => isDestroyed || openingAnimationCancelled.current).catch(() => {
+        const center = getRecentActivityCenter(Array.from(projectActivities.values())) ?? voyagerStart;
+        playOpeningGlobeAnimation(view, () => isDestroyed || openingAnimationCancelled.current, center).catch(() => {
           // The animation may be interrupted if the user navigates away or moves the globe.
         });
-      }, 280);
+      }, 900);
     };
     const waitForInitialImagery = async () => {
       const basemapLayers = [

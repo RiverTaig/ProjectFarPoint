@@ -1,2 +1,2 @@
 // Update before committing/pushing with: npm run version:stamp (Pacific time).
-export const siteVersion = '261212-1832';
+export const siteVersion = '261215-1300';
